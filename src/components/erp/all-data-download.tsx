@@ -9,6 +9,7 @@ import { FileName } from "@/components/erp/file-name";
 import { Form, FormDialog, SelectField } from "@/components/erp/form";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
+import { recordExport } from "@/lib/changes";
 import { allData, firstDayOfData, reportName } from "@/lib/all-data";
 import { dateToDay, dayToDate, formatCount, formatDays, type Days } from "@/lib/format";
 import { useErp } from "@/lib/store";
@@ -42,6 +43,7 @@ function ReportForm({ exporter, onDone }: { exporter: ReturnType<typeof useExpor
   const { data } = useErp();
   const [choice, setChoice] = useState(ALL);
   const [range, setRange] = useState<DateRange>();
+  const [error, setError] = useState<string | null>(null);
   const quick = quickDays(data.today);
   const today = dayToDate(data.today);
 
@@ -51,17 +53,19 @@ function ReportForm({ exporter, onDone }: { exporter: ReturnType<typeof useExpor
     : quick.find((q) => q.label === choice)?.days;
   const waiting = custom && !picked;
   const files = allData(data, picked ?? null);
-  const name = reportName(picked ?? null, dateToDay(new Date()));
+  const name = reportName(picked ?? null, data.today);
   const nothing = files.every((f) => f.current || f.count === 0);
 
-  function download() {
+  async function download() {
     const zip = zipSync(Object.fromEntries(files.map((f) => [f.name, strToU8(f.csv)])));
-    exporter.save(name, zip, `All data, ${picked ? formatDays(picked.start, picked.end) : "all dates"}`);
-    onDone();
+    const contents = `All data, ${picked ? formatDays(picked.start, picked.end) : "all dates"}`;
+    const failed = await exporter.save(recordExport("all", contents, name), () => name, zip);
+    if (failed) setError(failed);
+    else onDone();
   }
 
   return (
-    <Form onSubmit={download} submitLabel="Download ZIP" disabled={waiting}>
+    <Form onSubmit={download} error={error} submitLabel="Download ZIP" disabled={waiting}>
       <SelectField
         label="Dates" value={choice} onValue={setChoice}
         options={[ALL, ...quick.map((q) => q.label), CUSTOM].map((o) => ({ value: o, label: o }))}

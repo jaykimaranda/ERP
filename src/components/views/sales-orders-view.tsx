@@ -12,9 +12,11 @@ import { PageHeader } from "@/components/erp/page-header";
 import { StatusBadge } from "@/components/erp/status-badge";
 import { matches, Toolbar } from "@/components/erp/toolbar";
 import { Button } from "@/components/ui/button";
-import { advanceSalesOrder, cancelSalesOrder, isOpen, nextStatus, orderTotal, overPromised, shipsSoon, shortages } from "@/lib/erp";
+import { moveSalesOrder } from "@/lib/changes";
+import { isOpen, nextStatus, orderTotal, overPromised, shipsSoon, shortages } from "@/lib/erp";
 import { daysUntil, formatCount, formatDay, formatMoney } from "@/lib/format";
-import { useErp } from "@/lib/store";
+import { useErp, useSaving } from "@/lib/store";
+import type { SalesOrder } from "@/lib/types";
 import { useDetail } from "@/lib/use-detail";
 
 const FILTERS = ["Open", "New", "Packing", "Ready to ship", "Shipped", "Cancelled", "All"];
@@ -26,6 +28,8 @@ const stepLabel: Record<string, string> = {
 
 export function SalesOrdersView() {
   const { data, change, invoiceDetail } = useErp();
+  const saving = useSaving();
+  const [failed, setFailed] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState(FILTERS[0]);
   const [adding, setAdding] = useState(false);
@@ -42,6 +46,11 @@ export function SalesOrdersView() {
   const invoice = data.invoices.find((i) => i.order === selected?.number);
   const late = (o: { shipBy: string }) => daysUntil(o.shipBy, data.today) < 0;
 
+  async function move(order: SalesOrder, to: SalesOrder["status"]) {
+    setFailed(null);
+    setFailed(await change(moveSalesOrder(order, to)));
+  }
+
   return (
     <>
       <PageHeader
@@ -54,7 +63,7 @@ export function SalesOrdersView() {
         items={orders}
         resetKey={`${search}|${filter}`}
         getKey={(o) => o.number}
-        onOpen={(o) => detail.show(o.number)}
+        onOpen={(o) => { setFailed(null); detail.show(o.number); }}
         empty="No orders match."
         phone={(o) => ({
           title: o.customer,
@@ -81,16 +90,17 @@ export function SalesOrdersView() {
         description={selected && <><StatusBadge status={selected.status} /> {selected.number}</>}
         actions={selected && next && (
           <>
+            {failed && <p role="alert" className="text-sm text-destructive">{failed}</p>}
             {next === "Shipped" && short.length === 0 && (
               <p className="text-[13px] text-muted-foreground">Shipping takes these products out of stock and creates the invoice.</p>
             )}
             <Button
-              disabled={next === "Shipped" && short.length > 0}
-              onClick={() => change((d) => advanceSalesOrder(d, selected.number))}
+              disabled={saving || (next === "Shipped" && short.length > 0)}
+              onClick={() => move(selected, next)}
             >
-              {stepLabel[next]}
+              {saving ? "Saving..." : stepLabel[next]}
             </Button>
-            <CancelButton key={selected.number} onConfirm={() => change((d) => cancelSalesOrder(d, selected.number))} />
+            <CancelButton key={selected.number} onConfirm={() => move(selected, "Cancelled")} />
           </>
         )}
       >

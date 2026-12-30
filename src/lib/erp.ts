@@ -1,12 +1,7 @@
-// The business rules. Every function takes the data and returns new data, so
-// they can move to a server later without changing the screens.
-import { addDays, daysUntil, formatCount, formatMoney, monthsBefore } from "@/lib/format";
-import type {
-  Activity, ErpData, Invoice, Line, Movement, Product, ProductChange, PurchaseOrder, SalesOrder, SalesStatus,
-} from "@/lib/types";
-
-const CUSTOMER_TERMS_DAYS = 14;
-const SUPPLIER_TERMS_DAYS = 30;
+// Works out every number on the screens from the records, and checks forms while
+// someone types. The backend checks each change again before it saves it.
+import { daysUntil, formatCount, formatMoney, monthsBefore } from "@/lib/format";
+import type { ErpData, Invoice, Line, Product, SalesOrder, SalesStatus } from "@/lib/types";
 
 // Money is always added up in whole cents, because adding decimals such as
 // 0.1 + 0.2 gives tiny errors on a computer.
@@ -139,100 +134,9 @@ export function summarize(data: ErpData) {
   };
 }
 
-// ---------- Changing ----------
-
-const clock = () => new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-
-function log(data: ErpData, entry: Pick<Activity, "area" | "action" | "record" | "detail" | "products">): ErpData {
-  const id = `a${data.activity.length + 1}`;
-  return { ...data, activity: [{ id, date: data.today, time: clock(), person: data.person, ...entry }, ...data.activity] };
-}
-
-/** Describes what happened to one product, for the products download. */
-export function productChange(
-  data: Pick<ErpData, "products">, sku: string, what: ProductChange["what"], more?: Omit<Partial<ProductChange>, "sku" | "what">,
-): ProductChange {
-  const product = data.products.find((p) => p.sku === sku);
-  return { sku, name: product?.name ?? sku, category: product?.category ?? "", unit: product?.unit ?? "", what, ...more };
-}
-
-/** The products on an order that was shipped or received. */
-export const orderChanges = (data: Pick<ErpData, "products">, what: "Sold" | "Received", order: { number: string; lines: Line[] }) =>
-  order.lines.map((l) => productChange(data, l.sku, what, { quantity: what === "Sold" ? -l.quantity : l.quantity, note: order.number }));
-
-function stockLevel(data: ErpData, sku: string): "ok" | "low" | "out" {
-  const product = data.products.find((p) => p.sku === sku);
-  if (!product || !isLow(data, product)) return "ok";
-  return stockOf(data, sku) <= 0 ? "out" : "low";
-}
-
-/**
- * Runs after every change. A product alerts once when it becomes low, and once
- * more when it runs out. The alert goes away when the product is restocked.
- */
-export function updateAlerts(before: ErpData, after: ErpData): ErpData {
-  if (before.movements === after.movements && before.products === after.products) return after;
-  const severity = { ok: 0, low: 1, out: 2 };
-  let alerts = after.alerts;
-
-  for (const { sku } of after.products) {
-    // A new product always starts at 0, so that is not news.
-    if (!before.products.some((p) => p.sku === sku)) continue;
-    const was = stockLevel(before, sku);
-    const now = stockLevel(after, sku);
-    if (was === now) continue;
-    if (now === "ok") {
-      alerts = alerts.filter((a) => a.sku !== sku);
-    } else if (severity[now] > severity[was]) {
-      alerts = [{ sku, level: now, date: after.today, time: clock(), read: false }, ...alerts.filter((a) => a.sku !== sku)];
-    } else {
-      // Some stock came in, but not enough. That needs no new alert.
-      alerts = alerts.map((a) => (a.sku === sku ? { ...a, level: now } : a));
-    }
-  }
-  return alerts === after.alerts ? after : { ...after, alerts };
-}
-
-/** Marks one product's alert as read, or all of them. */
-export const markAlertsRead = (data: ErpData, sku?: string): ErpData => ({
-  ...data,
-  alerts: data.alerts.map((a) => (sku === undefined || a.sku === sku ? { ...a, read: true } : a)),
-});
-
-function nextNumber(prefix: string, used: string[]) {
-  const numbers = used.filter((n) => n.startsWith(prefix)).map((n) => Number(n.slice(prefix.length)));
-  return prefix + String(Math.max(0, ...numbers) + 1).padStart(4, "0");
-}
-
-function addMovements(data: ErpData, type: Movement["type"], note: string, changes: { sku: string; change: number }[]): ErpData {
-  const added = changes.map(({ sku, change }, i) => ({
-    id: `m${data.movements.length + i}`, sku, type, change, note, person: data.person, date: data.today,
-  }));
-  return { ...data, movements: [...data.movements, ...added] };
-}
-
-function addInvoice(data: ErpData, kind: Invoice["kind"], party: string, order: string, total: number) {
-  const number = nextNumber(kind === "customer" ? "INV-" : "BILL-", data.invoices.map((i) => i.number));
-  const due = addDays(data.today, kind === "customer" ? CUSTOMER_TERMS_DAYS : SUPPLIER_TERMS_DAYS);
-  const invoice: Invoice = { number, kind, party, order, issued: data.today, due, total, payments: [] };
-  return { number, data: { ...data, invoices: [invoice, ...data.invoices] } };
-}
-
-function checkLines(lines: Line[]) {
-  if (lines.length === 0) throw new Error("Add at least one product.");
-  for (const l of lines) {
-    if (!Number.isInteger(l.quantity) || l.quantity <= 0) throw new Error("Each quantity must be a whole number above 0.");
-    const problem = priceProblem("Each price", l.price);
-    if (problem) throw new Error(problem);
-  }
-}
+// ---------- Checking a form ----------
 
 type Problems<T> = Partial<Record<keyof T, string>>;
-
-function throwFirst(problems: Problems<object>) {
-  const [first] = Object.values<string | undefined>(problems);
-  if (first) throw new Error(first);
-}
 
 const PRICE_RULE = "Use numbers only, with at most 2 decimals, such as 12.50.";
 
@@ -252,7 +156,7 @@ function priceProblems({ price, cost }: Prices): Problems<Prices> {
 }
 
 /** What must be fixed before a product can be saved, for each box in the form. */
-export function checkProduct(data: ErpData, product: Product, originalSku?: string): Problems<Product> {
+export function checkProduct(data: ErpData, product: Omit<Product, "id">, originalSku?: string): Problems<Product> {
   const problems: Problems<Product> = priceProblems(product);
   const sameSku = originalSku === undefined && data.products.find((p) => p.sku.toLowerCase() === product.sku.toLowerCase());
   if (!product.name) problems.name = "Enter a product name.";
@@ -264,40 +168,12 @@ export function checkProduct(data: ErpData, product: Product, originalSku?: stri
 }
 
 /** Things that are allowed, but may be a mistake. */
-export function doubtsAboutProduct(data: ErpData, product: Product, originalSku?: string): string[] {
+export function doubtsAboutProduct(data: ErpData, product: Omit<Product, "id">, originalSku?: string): string[] {
   const old = data.products.find((p) => p.sku === originalSku);
   const same = data.products.find((p) => p !== old && p.name.toLowerCase() === product.name.toLowerCase());
   const doubts: string[] = [];
   if (same && old?.name !== product.name) doubts.push(`You already have a product called ${same.name}${same.active ? "" : " (archived)"}.`);
   return doubts;
-}
-
-export function saveProduct(data: ErpData, product: Product, originalSku?: string): ErpData {
-  throwFirst(checkProduct(data, product, originalSku));
-  const old = data.products.find((p) => p.sku === originalSku);
-  if (!old) {
-    const added = { ...data, products: [...data.products, product] };
-    return log(added, {
-      products: [productChange(added, product.sku, "Added", { newPrice: product.price, newCost: product.cost })],
-      area: "Products", action: "added", record: product.name, detail: `Price: ${formatMoney(product.price)}`,
-    });
-  }
-
-  // The SKU links a product to its history, so it stays as it was.
-  // Prices only change through changePrices, which asks for a reason.
-  const updated = { ...product, sku: old.sku, active: old.active, price: old.price, cost: old.cost };
-  const show = (value: string | number | boolean) => (typeof value === "number" ? formatCount(value) : String(value));
-  const labels: [keyof Product, string][] = [
-    ["name", "Name"], ["category", "Category"], ["unit", "Unit"], ["reorderAt", "Reorder at"],
-  ];
-  const changes = labels
-    .filter(([key]) => old[key] !== updated[key])
-    .map(([key, label]) => `${label}: ${show(old[key])} → ${show(updated[key])}`);
-  if (changes.length === 0) return data;
-  return log({ ...data, products: data.products.map((p) => (p === old ? updated : p)) }, {
-    area: "Products", action: "updated", record: updated.name, detail: changes.join(", "),
-    products: [productChange({ products: [updated] }, updated.sku, "Details changed", { note: changes.join(", ") })],
-  });
 }
 
 export type Prices = Pick<Product, "price" | "cost">;
@@ -316,60 +192,16 @@ export const describePrices = (old: Prices, next: Prices) =>
     .map(([key, label]) => `${label}: ${formatMoney(old[key])} → ${formatMoney(next[key])}`)
     .join(", ");
 
-/** Existing orders and invoices keep the price they were made with. */
-export function changePrices(data: ErpData, sku: string, next: Prices, reason: string): ErpData {
-  const old = data.products.find((p) => p.sku === sku);
-  if (!old) throw new Error("Product not found.");
-  throwFirst(checkPrices(old, next, reason));
-  const products = data.products.map((p) => (p === old ? { ...p, price: next.price, cost: next.cost } : p));
-  return log({ ...data, products }, {
-    area: "Products", action: "changed the price of", record: old.name, detail: `${describePrices(old, next)} (${reason})`,
-    products: [productChange(data, sku, "Price changed", {
-      ...(old.price !== next.price && { oldPrice: old.price, newPrice: next.price }),
-      ...(old.cost !== next.cost && { oldCost: old.cost, newCost: next.cost }),
-      note: reason,
-    })],
-  });
-}
-
 /** The open orders a product is on. Archiving waits until they are finished. */
 export const openOrdersWith = (data: ErpData, sku: string) =>
   [...data.salesOrders.filter(isOpen), ...data.purchaseOrders.filter((o) => o.status === "Ordered")]
     .filter((o) => o.lines.some((l) => l.sku === sku))
     .map((o) => o.number);
 
-/** Archiving hides a product from the list and from new orders. Its history stays. */
-export function setArchived(data: ErpData, sku: string, archived: boolean): ErpData {
-  const product = data.products.find((p) => p.sku === sku);
-  if (!product || product.active !== archived) return data;
-  const orders = openOrdersWith(data, sku);
-  if (archived && orders.length > 0) throw new Error(`${product.name} is on an open order: ${orders.join(", ")}.`);
-  const products = data.products.map((p) => (p === product ? { ...p, active: !archived } : p));
-  return log({ ...data, products }, {
-    area: "Products", action: archived ? "archived" : "restored", record: product.name, detail: `In stock: ${formatCount(stockOf(data, sku))}`,
-    products: [productChange(data, sku, archived ? "Archived" : "Restored")],
-  });
-}
-
-/** Leaves the data alone, but remembers which file was exported and what is in it. */
-export const recordExport = (data: ErpData, file: string, contents: string): ErpData =>
-  log(data, { area: "Exports", action: "exported", record: file, detail: contents });
-
 /** Whether any order or stock history mentions the product. */
 export const isUsed = (data: ErpData, sku: string) =>
   data.movements.some((m) => m.sku === sku) ||
   [...data.salesOrders, ...data.purchaseOrders].some((o) => o.lines.some((l) => l.sku === sku));
-
-export function deleteProduct(data: ErpData, sku: string): ErpData {
-  const product = data.products.find((p) => p.sku === sku);
-  if (!product) return data;
-  if (isUsed(data, sku)) throw new Error(`${product.name} has history, so it can only be archived.`);
-  return log({
-    ...data,
-    products: data.products.filter((p) => p !== product),
-    alerts: data.alerts.filter((a) => a.sku !== sku),
-  }, { area: "Products", action: "deleted", record: product.name, detail: `SKU: ${sku}, never used`, products: [productChange(data, sku, "Deleted")] });
-}
 
 export function checkCorrection(data: ErpData, sku: string, change: number, reason: string): Problems<{ quantity: 1; reason: 1 }> {
   const stock = stockOf(data, sku);
@@ -384,115 +216,4 @@ export function checkCorrection(data: ErpData, sku: string, change: number, reas
 export function isLargeCorrection(data: ErpData, sku: string, change: number) {
   const reorderAt = data.products.find((p) => p.sku === sku)?.reorderAt ?? 0;
   return change > 10 * Math.max(stockOf(data, sku), reorderAt, 10);
-}
-
-export function adjustStock(data: ErpData, sku: string, change: number, reason: string): ErpData {
-  throwFirst(checkCorrection(data, sku, change, reason));
-  const before = stockOf(data, sku);
-  return log(addMovements(data, "Adjusted", reason, [{ sku, change }]), {
-    area: "Products", action: "corrected stock of", record: productName(data, sku), detail: `In stock: ${formatCount(before)} → ${formatCount(before + change)} (${reason})`,
-    products: [productChange(data, sku, "Stock corrected", { quantity: change, note: reason })],
-  });
-}
-
-export function createSalesOrder(data: ErpData, input: Pick<SalesOrder, "customer" | "shipBy" | "lines">): ErpData {
-  if (!input.customer) throw new Error("Enter a customer.");
-  if (!input.shipBy) throw new Error("Choose a ship by date.");
-  checkLines(input.lines);
-  const number = nextNumber("SO-", data.salesOrders.map((o) => o.number));
-  const order: SalesOrder = { number, ordered: data.today, status: "New", ...input };
-  return log({ ...data, salesOrders: [order, ...data.salesOrders] }, {
-    area: "Sales", action: "created", record: `${number}, ${input.customer}`, detail: `Order total: ${formatMoney(orderTotal(input.lines))}`,
-  });
-}
-
-function setSalesStatus(data: ErpData, number: string, status: SalesStatus): ErpData {
-  return { ...data, salesOrders: data.salesOrders.map((o) => (o.number === number ? { ...o, status } : o)) };
-}
-
-/** Moves an order one step forward. Shipping removes stock and creates the invoice. */
-export function advanceSalesOrder(data: ErpData, number: string): ErpData {
-  const order = data.salesOrders.find((o) => o.number === number);
-  const status = order && nextStatus[order.status];
-  if (!order || !status) throw new Error("This order can't be moved forward.");
-  const record = `${number}, ${order.customer}`;
-  const moved = setSalesStatus(data, number, status);
-  if (status !== "Shipped") {
-    return log(moved, { area: "Sales", action: "updated", record, detail: `Status: ${order.status} → ${status}` });
-  }
-
-  const short = shortages(data, order.lines);
-  if (short.length > 0) throw new Error(`Not enough stock: ${short.map((s) => s.name).join(", ")}.`);
-  const total = orderTotal(order.lines);
-  const stocked = addMovements(moved, "Sold", number, order.lines.map((l) => ({ sku: l.sku, change: -l.quantity })));
-  const invoiced = addInvoice(stocked, "customer", order.customer, number, total);
-  return log(invoiced.data, {
-    area: "Sales", action: "shipped", record, detail: `Invoice ${invoiced.number} created for ${formatMoney(total)}`,
-    products: orderChanges(data, "Sold", order),
-  });
-}
-
-export function cancelSalesOrder(data: ErpData, number: string): ErpData {
-  const order = data.salesOrders.find((o) => o.number === number);
-  if (!order || !isOpen(order)) throw new Error("This order can't be cancelled.");
-  return log(setSalesStatus(data, number, "Cancelled"), {
-    area: "Sales", action: "cancelled", record: `${number}, ${order.customer}`, detail: `Status: ${order.status} → Cancelled`,
-  });
-}
-
-export function createPurchaseOrder(data: ErpData, input: Pick<PurchaseOrder, "supplier" | "expected" | "lines">): ErpData {
-  if (!input.supplier) throw new Error("Enter a supplier.");
-  if (!input.expected) throw new Error("Choose an expected date.");
-  checkLines(input.lines);
-  const number = nextNumber("PO-", data.purchaseOrders.map((o) => o.number));
-  const order: PurchaseOrder = { number, ordered: data.today, status: "Ordered", ...input };
-  return log({ ...data, purchaseOrders: [order, ...data.purchaseOrders] }, {
-    area: "Buying", action: "created", record: `${number}, ${input.supplier}`, detail: `Order total: ${formatMoney(orderTotal(input.lines))}`,
-  });
-}
-
-function openPurchase(data: ErpData, number: string) {
-  const order = data.purchaseOrders.find((o) => o.number === number);
-  if (!order || order.status !== "Ordered") throw new Error("This order is already closed.");
-  return order;
-}
-
-const setPurchaseStatus = (data: ErpData, number: string, status: PurchaseOrder["status"]): ErpData => ({
-  ...data,
-  purchaseOrders: data.purchaseOrders.map((o) => (o.number === number ? { ...o, status } : o)),
-});
-
-/** Receiving adds stock and creates the bill to pay. */
-export function receivePurchaseOrder(data: ErpData, number: string): ErpData {
-  const order = openPurchase(data, number);
-  const total = orderTotal(order.lines);
-  const stocked = addMovements(setPurchaseStatus(data, number, "Received"), "Received", number,
-    order.lines.map((l) => ({ sku: l.sku, change: l.quantity })));
-  const billed = addInvoice(stocked, "supplier", order.supplier, number, total);
-  return log(billed.data, {
-    area: "Buying", action: "received", record: `${number}, ${order.supplier}`, detail: `Bill ${billed.number} created for ${formatMoney(total)}`,
-    products: orderChanges(data, "Received", order),
-  });
-}
-
-export function cancelPurchaseOrder(data: ErpData, number: string): ErpData {
-  const order = openPurchase(data, number);
-  return log(setPurchaseStatus(data, number, "Cancelled"), {
-    area: "Buying", action: "cancelled", record: `${number}, ${order.supplier}`, detail: "Status: Ordered → Cancelled",
-  });
-}
-
-export function recordPayment(data: ErpData, number: string, amount: number, method: string): ErpData {
-  const invoice = data.invoices.find((i) => i.number === number);
-  if (!invoice) throw new Error("Invoice not found.");
-  const balance = balanceOf(invoice);
-  if (!isMoney(amount) || amount === 0) throw new Error("Enter an amount above 0, with at most 2 decimals.");
-  if (amount > balance) throw new Error(`Only ${formatMoney(balance)} is left to pay.`);
-  const payment = { date: data.today, amount, method };
-  const invoices = data.invoices.map((i) => (i === invoice ? { ...i, payments: [...i.payments, payment] } : i));
-  return log({ ...data, invoices }, {
-    area: "Payments", action: invoice.kind === "customer" ? "recorded a payment from" : "recorded a payment to",
-    record: `${invoice.party}, ${number}`,
-    detail: `Paid ${formatMoney(payment.amount)}, ${formatMoney(sum([balance, -amount]))} left`,
-  });
 }

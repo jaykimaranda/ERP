@@ -10,6 +10,7 @@ import { LoginView } from "@/components/views/login-view";
 import { SetupView } from "@/components/views/setup-view";
 import { Button } from "@/components/ui/button";
 import { checkSession } from "@/lib/accounts";
+import { ErpProvider } from "@/lib/store";
 import { useSession } from "@/lib/use-account";
 import { cn } from "@/lib/utils";
 import {
@@ -85,7 +86,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <SidebarInset className="min-w-0">
         <div className="mx-auto w-full max-w-7xl space-y-3 p-4 *:animate-enter pb-[calc(5rem+env(safe-area-inset-bottom))] md:space-y-4 md:p-6">
-          {children}
+          {/* A new person starts from nothing, so they never see what the last one could. */}
+          <ErpProvider key={account.id}>{children}</ErpProvider>
         </div>
       </SidebarInset>
 

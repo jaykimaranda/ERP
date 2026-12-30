@@ -22,6 +22,11 @@ class Account(BaseModel):
     demo: bool = False
 
 
+def by(account: Account) -> tuple[str, str]:
+    """Whose name goes in the log."""
+    return account.id, account.name
+
+
 # ---------- Cookies ----------
 # The page can't read these, so a script on the page can't steal a login.
 # Every request renews them, so they run out after a time without use.

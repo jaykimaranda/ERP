@@ -4,6 +4,7 @@ import { createContext, useContext, useId, useState, type ComponentProps, type F
 import { Eye, EyeOff, X } from "lucide-react";
 import { Confirm } from "@/components/erp/confirm";
 import { InfoTip } from "@/components/erp/info-tip";
+import { useSaving } from "@/lib/store";
 import { Dropdown, SuggestInput, type Option } from "@/components/erp/dropdown";
 import { sameChoice } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -14,6 +15,8 @@ import { Label } from "@/components/ui/label";
 
 /** Tells the dialog that something was picked, because a dropdown does not send a change event. */
 const Changed = createContext(() => {});
+/** False while the dialog slides away after saving, when a second click could still land. */
+const Open = createContext(true);
 
 export function FormDialog({
   open, onOpenChange, title, description, children, guard,
@@ -42,7 +45,7 @@ export function FormDialog({
           <DialogTitle className="font-semibold">{title}</DialogTitle>
           <DialogDescription className="text-[13px]">{description}</DialogDescription>
         </DialogHeader>
-        <Changed value={() => setTyped(true)}><div onChange={() => setTyped(true)}>{children}</div></Changed>
+        <Open value={open}><Changed value={() => setTyped(true)}><div onChange={() => setTyped(true)}>{children}</div></Changed></Open>
         <Confirm
           open={asking}
           onClose={() => setAsking(false)}
@@ -68,8 +71,11 @@ export function Form({
   ownMessages?: boolean;
   disabled?: boolean;
 }) {
+  const saving = useSaving();
+  const open = useContext(Open);
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!open || saving) return;
     const form = event.currentTarget;
     onSubmit();
     requestAnimationFrame(() => form.querySelector<HTMLElement>("[aria-invalid=true]")?.focus());
@@ -78,7 +84,7 @@ export function Form({
     <form onSubmit={handleSubmit} noValidate={ownMessages} className="space-y-4">
       {children}
       {error && <p role="alert" className="animate-enter text-sm text-destructive">{error}</p>}
-      <Button type="submit" className="w-full" disabled={disabled}>{submitLabel}</Button>
+      <Button type="submit" className="w-full" disabled={disabled || saving}>{saving ? "Saving..." : submitLabel}</Button>
     </form>
   );
 }

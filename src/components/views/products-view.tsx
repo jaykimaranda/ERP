@@ -14,13 +14,15 @@ import { StatusBadge } from "@/components/erp/status-badge";
 import { matches, Toolbar } from "@/components/erp/toolbar";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { addProduct, adjustStock, changePrices, deleteProduct, editProduct, setArchived, type Change } from "@/lib/changes";
 import {
-  adjustStock, changePrices, checkCorrection, checkPrices, checkProduct, deleteProduct, describePrices, doubtsAboutProduct, isLargeCorrection, isLow, isUsed,
-  openOrdersWith, productName, saveProduct, setArchived, stockOf,
+  checkCorrection, checkPrices, checkProduct, describePrices, doubtsAboutProduct, isLargeCorrection, isLow, isUsed, openOrdersWith, productName, stockOf,
+  type Prices,
 } from "@/lib/erp";
 import { formatCount, formatDay, formatMoney, plural } from "@/lib/format";
 import { useErp } from "@/lib/store";
 import type { ErpData, Product } from "@/lib/types";
+import { useAccount } from "@/lib/use-account";
 
 const FILTERS = ["All", "Low stock", "Out of stock", "Archived"];
 const NOTHING: Record<string, string> = {
@@ -38,11 +40,12 @@ const signed = (change: number) => `${change > 0 ? "+" : ""}${formatCount(change
 const REORDER_TIP = "When stock gets this low, we'll mark it Low stock and alert you, so you can buy more in time.";
 
 /** What the message after saving says, and how to take the change back. */
-type Saved = { description: string; undo: (data: ErpData) => ErpData };
+type Saved = { description: string; undo: Change };
 
 export function ProductsView() {
   // Shared, so that a notification can open a product from any page.
   const { data, change, productDetail: detail } = useErp();
+  const isAdmin = useAccount()?.role === "admin";
   const toast = Toast.useToastManager();
   const [changedSku, setChangedSku] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -76,9 +79,9 @@ export function ProductsView() {
       description,
       actionProps: {
         children: "Undo",
-        onClick: () => {
-          const failed = change(undo);
+        onClick: async () => {
           toast.close(id);
+          const failed = await change(undo);
           if (!failed) setChangedSku(sku);
           toast.add({ title: failed ? "Couldn't undo" : `${name}: change undone`, description: failed ?? undefined });
         },
@@ -91,9 +94,16 @@ export function ProductsView() {
     setAsking(true);
   }
 
-  function restore({ sku, name }: Product) {
+  /** Says why, when something without a form of its own couldn't be saved. */
+  async function saved(next: Change) {
+    const failed = await change(next);
+    if (failed) toast.add({ title: "Not saved", description: failed });
+    return !failed;
+  }
+
+  async function restore({ id, sku, name }: Product) {
+    if (!(await saved(setArchived(id, false)))) return;
     detail.setOpen(false);
-    change((d) => setArchived(d, sku, false));
     setChangedSku(sku);
     toast.add({ title: `${name} restored`, description: "It is back in the list." });
   }
@@ -109,28 +119,27 @@ export function ProductsView() {
         no: "OK",
       });
     }
-    const go = () => {
-      change((d) => setArchived(d, sku, true));
+    const go = async () => {
+      if (!(await saved(setArchived(product.id, true)))) return;
       const id = toast.add({
         title: `${name} archived`,
         description: "Find it under the Archived filter.",
-        actionProps: { children: "Undo", onClick: () => { toast.close(id); restore(product); } },
+        actionProps: { children: "Undo", onClick: () => { toast.close(id); void restore(product); } },
       });
     };
-    if (stock === 0) return go();
+    if (stock === 0) return void go();
     ask({
       title: `Archive ${name}?`, text: `There are still ${formatCount(stock)} in stock. The number is kept, but the product is hidden.`,
-      no: "Keep it", yes: "Archive", onYes: go,
+      no: "Keep it", yes: "Archive", onYes: () => void go(),
     });
   }
 
-  function remove({ sku, name }: Product) {
+  function remove({ id, name }: Product) {
     ask({
       title: `Delete ${name}?`, text: "It was never used in an order or a stock change. This can't be undone.",
       no: "Keep it", yes: "Delete", destructive: true,
-      onYes: () => {
-        change((d) => deleteProduct(d, sku));
-        toast.add({ title: `${name} deleted` });
+      onYes: async () => {
+        if (await saved(deleteProduct(id))) toast.add({ title: `${name} deleted` });
       },
     });
   }
@@ -140,10 +149,14 @@ export function ProductsView() {
     const actions: MenuAction[] = product.active
       ? [
           { label: "Edit", icon: Pencil, onSelect: open("edit") },
-          { label: "Update stock or price", icon: PackagePlus, onSelect: open("stock") },
-          { label: "Archive", icon: Archive, onSelect: () => archive(product) },
+          { label: isAdmin ? "Update stock or price" : "Update stock", icon: PackagePlus, onSelect: open("stock") },
         ]
-      : [{ label: "Restore", icon: ArchiveRestore, onSelect: () => restore(product) }];
+      : [];
+    // The backend refuses these for staff too.
+    if (!isAdmin) return actions;
+    actions.push(product.active
+      ? { label: "Archive", icon: Archive, onSelect: () => archive(product) }
+      : { label: "Restore", icon: ArchiveRestore, onSelect: () => void restore(product) });
     if (!isUsed(data, product.sku)) actions.push({ label: "Delete", icon: Trash2, onSelect: () => remove(product), destructive: true });
     return actions;
   }
@@ -153,7 +166,7 @@ export function ProductsView() {
       <PageHeader
         title="Products"
         description="Items and stock"
-        action={<><ProductsDownload /><Button onClick={() => setDialog("add")}><Plus /> Add</Button></>}
+        action={<>{isAdmin && <ProductsDownload />}<Button onClick={() => setDialog("add")}><Plus /> Add</Button></>}
       />
 
       <Tabs defaultValue="products" className="gap-3">
@@ -170,7 +183,7 @@ export function ProductsView() {
             getKey={(p) => p.sku}
             onOpen={(p) => detail.show(p.sku)}
             highlight={{ key: changedSku, as: "changed", onShown: () => setChangedSku(null) }}
-            menu={(p) => <RowMenu label={`Actions for ${p.name}`} actions={menuFor(p)} />}
+            menu={(p) => { const actions = menuFor(p); return actions.length > 0 && <RowMenu label={`Actions for ${p.name}`} actions={actions} />; }}
             empty={
               <div className="space-y-3">
                 <p>{search.trim() ? `No products match "${search.trim()}"${filter === "All" ? "" : ` under ${filter}`}.` : NOTHING[filter]}</p>
@@ -225,14 +238,14 @@ export function ProductsView() {
       </Tabs>
 
       <DetailSheet
-        open={detail.open}
+        open={detail.open && !!selected}
         onOpenChange={detail.setOpen}
         title={selected?.name ?? ""}
         description={selected && <><StatusBadge status={stockStatus(data, selected)} /> {selected.sku}</>}
-        actions={selected && !selected.active ? <Button onClick={() => restore(selected)}>Restore</Button> : (
+        actions={selected && !selected.active ? isAdmin && <Button onClick={() => void restore(selected)}>Restore</Button> : (
           <div className="grid grid-cols-[auto_1fr] gap-2 sm:grid-cols-2">
             <Button variant="outline" onClick={() => setDialog("edit")}>Edit product</Button>
-            <Button onClick={() => setDialog("stock")}>Update stock or price</Button>
+            <Button onClick={() => setDialog("stock")}>{isAdmin ? "Update stock or price" : "Update stock"}</Button>
           </div>
         )}
       >
@@ -268,11 +281,11 @@ export function ProductsView() {
       </FormDialog>
       {selected && (
         <>
-          <FormDialog guard open={dialog === "edit"} onOpenChange={closeDialog} title="Edit product" description="To change a price, use Update stock or price, so the reason is kept. The SKU can't change.">
+          <FormDialog guard open={dialog === "edit"} onOpenChange={closeDialog} title="Edit product" description={`${isAdmin ? "To change a price, use Update stock or price, so the reason is kept." : "Only admins can change a price."} The SKU can't change.`}>
             <ProductForm product={selected} onDone={() => { closeDialog(); setChangedSku(selected.sku); }} />
           </FormDialog>
-          <FormDialog guard open={dialog === "stock"} onOpenChange={closeDialog} title="Update stock or price" description={`${selected.name}: ${formatCount(stockOf(data, selected.sku))} in stock, sells for ${formatMoney(selected.price)}`}>
-            <UpdateForm product={selected} onDone={(saved) => updated(selected, saved)} />
+          <FormDialog guard open={dialog === "stock"} onOpenChange={closeDialog} title={isAdmin ? "Update stock or price" : "Update stock"} description={`${selected.name}: ${formatCount(stockOf(data, selected.sku))} in stock, sells for ${formatMoney(selected.price)}`}>
+            <UpdateForm product={selected} withPrices={isAdmin} onDone={(saved) => updated(selected, saved)} />
           </FormDialog>
         </>
       )}
@@ -283,8 +296,10 @@ export function ProductsView() {
 
 const UNITS = ["each", "pair", "set", "pack", "box", "bottle", "roll", "kg", "g", "liter", "meter"];
 
-function ProductForm({ product, onDone }: { product?: Product; onDone: (sku: string) => void }) {
+function ProductForm({ product: current, onDone }: { product?: Product; onDone: (sku: string) => void }) {
   const { data, change } = useErp();
+  // As it was when the form opened. New data doesn't replace what someone is typing.
+  const [product] = useState(current);
   const [name, setName] = useState(product?.name ?? "");
   const [sku, setSku] = useState(product?.sku ?? "");
   const [category, setCategory] = useState(product?.category ?? "");
@@ -298,7 +313,7 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: (sku: str
   const used = (key: "category" | "unit") => [...new Set(data.products.map((p) => p[key]))].filter(Boolean).sort();
   const units = [...new Set([...UNITS, ...used("unit")])];
 
-  const next: Product = {
+  const next: Omit<Product, "id"> = {
     name: name.trim(), sku: sku.trim().toUpperCase(), category: category.trim(), unit: unit.trim(),
     cost: toNumber(cost), price: toNumber(price), reorderAt: toNumber(reorderAt || "0"), active: product?.active ?? true,
   };
@@ -309,17 +324,18 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: (sku: str
   const shown = tried ? problems : {};
   const doubts = doubtsAboutProduct(data, next, product?.sku);
 
-  function save() {
-    const failed = change((d) => saveProduct(d, next, product?.sku));
+  async function save() {
+    const failed = await change(product ? editProduct(product, next) : addProduct(next));
     if (failed) setError(failed);
     else onDone(next.sku);
   }
 
   function submit() {
     setTried(true);
+    setError(null);
     if (Object.keys(problems).length > 0) return;
     if (doubts.length > 0) setAsking(true);
-    else save();
+    else void save();
   }
 
   return (
@@ -341,7 +357,7 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: (sku: str
       <Confirm
         open={asking}
         onClose={() => setAsking(false)}
-        question={{ title: "Is that right?", text: doubts.join(" "), no: "Go back", yes: product ? "Save anyway" : "Add anyway", onYes: save }}
+        question={{ title: "Is that right?", text: doubts.join(" "), no: "Go back", yes: product ? "Save anyway" : "Add anyway", onYes: () => void save() }}
       />
     </Form>
   );
@@ -359,9 +375,11 @@ const CHANGES = [
 ];
 
 /** One place for the changes that need a reason: stock and prices. */
-function UpdateForm({ product, onDone }: { product: Product; onDone: (saved: Saved) => void }) {
-  const { data, change } = useErp();
-  const { sku } = product;
+function UpdateForm({ product, withPrices, onDone }: { product: Product; withPrices: boolean; onDone: (saved: Saved) => void }) {
+  const { data, change, latest } = useErp();
+  const { id, sku } = product;
+  // The backend stops the change if someone else changed the price since then.
+  const [seen] = useState<Prices>(product);
   const stock = stockOf(data, sku);
   const [kind, setKind] = useState(CHANGES[0].value);
   const [quantity, setQuantity] = useState("");
@@ -381,7 +399,7 @@ function UpdateForm({ product, onDone }: { product: Product; onDone: (saved: Sav
 
   const stockProblems = pricing ? {} : checkCorrection(data, sku, amount, reason);
   if (!pricing && !quantity.trim()) stockProblems.quantity = "Enter a quantity.";
-  const priceProblems = pricing ? checkPrices(product, prices, reason) : {};
+  const priceProblems = pricing ? checkPrices(seen, prices, reason) : {};
   if (pricing && !price.trim()) priceProblems.price = "Enter a selling price.";
   if (pricing && !cost.trim()) priceProblems.cost = "Enter a cost price.";
   const problems = { ...stockProblems, ...priceProblems };
@@ -389,27 +407,28 @@ function UpdateForm({ product, onDone }: { product: Product; onDone: (saved: Sav
 
   const doubt = !pricing && isLargeCorrection(data, sku, amount) && `This adds ${formatCount(amount)}. You have ${formatCount(stock)} now.`;
 
-  function save() {
-    const failed = change((d) => (pricing ? changePrices(d, sku, prices, reason) : adjustStock(d, sku, amount, reason)));
+  async function save() {
+    const failed = await change(pricing ? changePrices(id, seen, prices, reason) : adjustStock(id, amount, reason));
     if (failed) return setError(failed);
     // Undo is a change of its own, so the history and the log stay complete.
     onDone(pricing
-      ? { description: describePrices(product, prices), undo: (d) => changePrices(d, sku, product, `Undo: ${reason}`) }
-      : { description: `In stock: ${formatCount(stock)} → ${formatCount(stock + amount)}`, undo: (d) => adjustStock(d, sku, -amount, `Undo: ${reason}`) });
+      ? { description: describePrices(seen, prices), undo: changePrices(id, prices, seen, `Undo: ${reason}`) }
+      : { description: `In stock: ${formatCount(stockOf(latest(), sku) - amount)} → ${formatCount(stockOf(latest(), sku))}`, undo: adjustStock(id, -amount, `Undo: ${reason}`) });
   }
 
   function submit() {
     setTried(true);
+    setError(null);
     if (Object.keys(problems).length > 0) return;
     if (doubt) setAsking(true);
-    else save();
+    else void save();
   }
 
   return (
     <Form ownMessages onSubmit={submit} error={error} submitLabel={pricing ? "Save new price" : "Save stock change"}>
       <div className="grid grid-cols-2 gap-3">
         <SelectField
-          className={pricing ? "col-span-2" : ""} label="Change" value={kind} options={CHANGES}
+          className={pricing ? "col-span-2" : ""} label="Change" value={kind} options={withPrices ? CHANGES : CHANGES.filter((c) => c.value !== "price")}
           onValue={(next) => { setKind(next); setTried(false); setError(null); }}
         />
         {pricing ? (
@@ -428,8 +447,8 @@ function UpdateForm({ product, onDone }: { product: Product; onDone: (saved: Sav
       <div aria-live="polite" className="space-y-1 rounded-md bg-secondary px-3 py-2.5">
         {pricing ? (
           <>
-            <Preview label="Selling price" before={formatMoney(product.price)} after={!priceProblems.price && formatMoney(prices.price)} />
-            <Preview label="Cost price" before={formatMoney(product.cost)} after={!priceProblems.cost && formatMoney(prices.cost)} />
+            <Preview label="Selling price" before={formatMoney(seen.price)} after={!priceProblems.price && formatMoney(prices.price)} />
+            <Preview label="Cost price" before={formatMoney(seen.cost)} after={!priceProblems.cost && formatMoney(prices.cost)} />
           </>
         ) : (
           <Preview label="In stock after saving" before={formatCount(stock)} after={!stockProblems.quantity && formatCount(stock + amount)} />
@@ -439,7 +458,7 @@ function UpdateForm({ product, onDone }: { product: Product; onDone: (saved: Sav
       <Confirm
         open={asking}
         onClose={() => setAsking(false)}
-        question={{ title: "Is that right?", text: doubt || "", no: "Go back", yes: "Yes, save it", onYes: save }}
+        question={{ title: "Is that right?", text: doubt || "", no: "Go back", yes: "Yes, save it", onYes: () => void save() }}
       />
     </Form>
   );

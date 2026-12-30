@@ -3,8 +3,6 @@ import { Inter } from "next/font/google";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/erp/toaster";
 import { AppShell } from "@/components/app-shell";
-import { getErpData } from "@/lib/sample-data";
-import { ErpProvider } from "@/lib/store";
 import "./globals.css";
 
 const inter = Inter({ variable: "--font-sans", subsets: ["latin"] });
@@ -16,18 +14,14 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { viewportFit: "cover", themeColor: "#edf1f8" };
 
-export default async function RootLayout({ children }: LayoutProps<"/">) {
-  const data = await getErpData();
-
+export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${inter.variable} antialiased`}>
       <body>
         <TooltipProvider>
-          <ErpProvider initial={data}>
-            <Toaster>
-              <AppShell>{children}</AppShell>
-            </Toaster>
-          </ErpProvider>
+          <Toaster>
+            <AppShell>{children}</AppShell>
+          </Toaster>
         </TooltipProvider>
       </body>
     </html>

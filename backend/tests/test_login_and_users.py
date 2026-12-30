@@ -1,77 +1,17 @@
-"""Runs the real requests against an EMPTY Supabase on this computer (`supabase start`).
-
-It adds users, and history can't be deleted, so it refuses to run on any other database.
-"""
+"""Logging in, users and the demo."""
 
 import threading
 
 import pytest
+from conftest import PASSWORD, add, browser, logged_in, one
 from fastapi.testclient import TestClient
 
+from app import supabase
 from app.config import settings
 from app.database import transaction
 from app.main import app
+from app.problem import Problem
 from app.routers import auth
-
-LOCAL = ("http://127.0.0.1:", "http://localhost:")
-if not settings().supabase_url.startswith(LOCAL) or not any(h in settings().database_url for h in ("@127.0.0.1:", "@localhost:")):
-    pytest.exit("These tests only run on a local Supabase.", 1)
-
-PASSWORD = "a long password"
-
-
-def browser(**headers: str) -> TestClient:
-    return TestClient(app, base_url="http://localhost", headers=headers)
-
-
-def logged_in(username: str, password: str = PASSWORD) -> TestClient:
-    client = browser()
-    answer = client.post("/api/login", json={"username": username, "password": password})
-    assert answer.status_code == 200, answer.text
-    return client
-
-
-def one(query: str, *values):
-    with transaction() as db:
-        return next(iter(db.execute(query, values).fetchone().values()))
-
-
-@pytest.fixture(scope="module")
-def admin() -> TestClient:
-    person = {"name": "Test Admin", "username": "Boss", "password": PASSWORD}
-    guest = browser()
-    assert guest.get("/api/state").json()["setup_url"].endswith("/api/setup")
-
-    # Not from another device, and not from another website.
-    assert browser(**{"x-forwarded-host": "localhost:3000"}).post("/api/setup", json=person).status_code == 403
-    assert TestClient(app, base_url="http://evil.example").post("/api/setup", json=person).status_code == 400
-    assert "access-control-allow-origin" not in guest.options(
-        "/api/setup", headers={"origin": "https://evil.example", "access-control-request-method": "POST"}
-    ).headers
-    # The first admin comes before any demo.
-    settings().demo_login = True
-    assert guest.get("/api/state").json()["demo"] is False
-    assert guest.post("/api/demo").status_code == 403
-    settings().demo_login = False
-    assert guest.post("/api/setup", json=person | {"password": "too short"}).json()["field"] == "password"
-
-    # Two people at the same moment: only one becomes the first admin.
-    answers = []
-    people = [person, person | {"username": "second"}]
-    threads = [threading.Thread(target=lambda p=p: answers.append((p["username"], browser().post("/api/setup", json=p).status_code))) for p in people]
-    [t.start() for t in threads]
-    [t.join() for t in threads]
-    assert sorted(code for _, code in answers) == [201, 409]
-    assert one("select count(*) from public.users") == one("select count(*) from auth.users") == 1
-    winner = next(name for name, code in answers if code == 201)
-    assert guest.get("/api/state").json()["setup_url"] is None
-    return logged_in(winner)
-
-
-def add(admin: TestClient, username: str, role: str = "staff") -> dict:
-    answer = admin.post("/api/users", json={"name": username.title(), "username": username, "password": PASSWORD, "role": role})
-    assert answer.status_code == 201, answer.text
-    return answer.json()
 
 
 def test_wrong_login_says_the_same_each_time(admin):
@@ -285,3 +225,49 @@ def test_the_demo_still_opens_after_a_new_secret_key(admin, demo_on, monkeypatch
 def test_the_demo_has_a_limit(admin, demo_on, monkeypatch):
     monkeypatch.setattr(auth, "DEMOS", 2)
     assert [browser().post("/api/demo").status_code for _ in range(3)] == [200, 200, 429]
+
+
+# ---------- Found in the code review ----------
+
+
+def test_an_old_page_does_not_switch_someone_back_on(admin):
+    user = add(admin, "left.us")
+    url = f"/api/users/{user['id']}"
+    admin.put(url, json={"active": False})
+    changed = admin.put(url, json={"name": "New Name"}).json()
+    assert (changed["name"], changed["role"], changed["active"]) == ("New Name", "staff", False)
+
+
+def test_logging_out_with_an_expired_token_still_ends_the_login(admin):
+    user = add(admin, "sleepy")
+    client = logged_in("sleepy")
+    client.cookies.delete("erp_access")
+    client.cookies.set("erp_access", "expired", domain="localhost.local", path="/api")
+    assert client.post("/api/logout").status_code == 204
+    assert one("select count(*) from auth.sessions where user_id = %s", user["id"]) == 0
+
+
+def test_many_wrong_tries_at_once(admin):
+    add(admin, "rushed")
+    codes = []
+    guess = lambda n: codes.append(browser().post("/api/login", json={"username": "rushed", "password": f"wrong {n}"}).status_code)  # noqa: E731
+    threads = [threading.Thread(target=guess, args=(n,)) for n in range(40)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert (codes.count(400), codes.count(429)) == (10, 30)
+    auth._wrong.clear()
+
+
+def test_a_login_left_by_a_lost_connection_does_not_block_the_name(admin, monkeypatch):
+    real = supabase.create_login
+
+    def lost(email: str, password: str) -> str:
+        real(email, password)
+        raise Problem(503, "Can't reach Supabase.")
+
+    monkeypatch.setattr(supabase, "create_login", lost)
+    person = {"name": "Half", "username": "half.made", "password": PASSWORD, "role": "staff"}
+    assert admin.post("/api/users", json=person).status_code == 503
+    monkeypatch.undo()
+    add(admin, "half.made")
+    logged_in("half.made")

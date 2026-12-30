@@ -25,7 +25,7 @@ FastAPI connects straight to Postgres as `postgres`. On a network without IPv6, 
 | Table | What it holds |
 | --- | --- |
 | `users` | `id` (same id as the Supabase login), `username`, `name`, `role`, `active` |
-| `settings` | One row: `currency` (USD), `customer_terms_days` (14), `supplier_terms_days` (30) |
+| `settings` | One row: `timezone` (UTC), `currency` (USD), `customer_terms_days` (14), `supplier_terms_days` (30) |
 | `counters` | Last number used for orders, invoices, bills and exports |
 | `products` | `sku` (unique, ignoring capitals), `name`, `category`, `unit`, `price`, `cost`, `reorder_at`, `archived` |
 | `stock_movements` | `type` (Received, Sold, Adjusted), `change` (+ or -), the order or the `reason` |
@@ -88,4 +88,9 @@ The setup screen must work only while `users` is empty. Check that on the server
 - People who leave are set to inactive, never deleted, because the history points to them.
 - Don't let the last active admin be made inactive or changed to staff.
 - Turn off "Allow new users to sign up" in Supabase. Admins can still add users.
-- Live log: Supabase Realtime, private and for admins only. Nothing is set up for it yet.
+
+## Live updates
+
+After any change to a table, also in the Table Editor, a trigger sends an empty signal on the Postgres channel `erp_changes`. FastAPI listens to it (`backend/app/live.py`) and tells every open screen to ask for the records again, each with its own login. No record travels with the signal, so Supabase Realtime and the public key stay closed. A new table needs the same trigger, `tell_change()`.
+
+`settings.timezone` decides which day is "today" and the times in the log. It starts as UTC.

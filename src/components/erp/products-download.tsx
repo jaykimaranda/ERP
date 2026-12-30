@@ -7,9 +7,9 @@ import { FileName } from "@/components/erp/file-name";
 import { Form, FormDialog, SelectField } from "@/components/erp/form";
 import { Calendar } from "@/components/ui/calendar";
 import { Button } from "@/components/ui/button";
-import { lastExportNumber, numberedName, saveExportNumber } from "@/lib/export-number";
+import { recordExport } from "@/lib/changes";
 import { dateToDay, dayToDate, plural } from "@/lib/format";
-import { changesIn, customPeriod, firstDay, getPeriod, PERIODS, toReport, type PeriodKind } from "@/lib/products-report";
+import { changesIn, customPeriod, firstDay, getPeriod, numberedName, PERIODS, toReport, type PeriodKind } from "@/lib/products-report";
 import { useErp } from "@/lib/store";
 import { useExport } from "@/lib/use-export";
 
@@ -39,6 +39,7 @@ function PeriodForm({ exporter, onDone }: { exporter: ReturnType<typeof useExpor
   const [kind, setKind] = useState<PeriodKind | "Custom">("Weekly");
   const [back, setBack] = useState(0);
   const [range, setRange] = useState<DateRange>();
+  const [error, setError] = useState<string | null>(null);
 
   const custom = kind === "Custom";
   const period = !custom ? getPeriod(kind, data.today, back)
@@ -49,15 +50,13 @@ function PeriodForm({ exporter, onDone }: { exporter: ReturnType<typeof useExpor
   const first = firstDay(data);
   const today = dayToDate(data.today);
 
-  const nameFor = (number: number) => numberedName(number, dateToDay(new Date()));
-
-  function download() {
+  async function download() {
     if (!period) return;
-    // Read again, because another tab may have exported since this opened.
-    const number = lastExportNumber() + 1;
-    saveExportNumber(number);
-    exporter.save(nameFor(number), toReport(rows), `${kind}: ${period.label}, ${plural(rows.length, "change")}`);
-    onDone();
+    const contents = `${kind}: ${period.label}, ${plural(rows.length, "change")}`;
+    // The number is given out when it is saved, so two people never get the same one.
+    const failed = await exporter.save(recordExport("products", contents), (saved) => numberedName(saved.lastExport, saved.today), toReport(rows));
+    if (failed) setError(failed);
+    else onDone();
   }
 
   const chosen = (
@@ -72,7 +71,7 @@ function PeriodForm({ exporter, onDone }: { exporter: ReturnType<typeof useExpor
   );
 
   return (
-    <Form onSubmit={download} submitLabel="Download CSV" disabled={rows.length === 0}>
+    <Form onSubmit={download} error={error} submitLabel="Download CSV" disabled={rows.length === 0}>
       <SelectField
         label="Period" value={kind} options={[...PERIODS, "Custom"].map((p) => ({ value: p, label: p === "Custom" ? "Custom dates" : p }))}
         onValue={(next) => { setKind(next as PeriodKind | "Custom"); setBack(0); }}
@@ -98,7 +97,7 @@ function PeriodForm({ exporter, onDone }: { exporter: ReturnType<typeof useExpor
           </>
         )}
       </div>
-      <FileName name={nameFor(lastExportNumber() + 1)} />
+      <FileName name={numberedName(data.lastExport + 1, data.today)} />
     </Form>
   );
 }

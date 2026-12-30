@@ -1,5 +1,6 @@
 """Logging in and out, and making the first admin."""
 
+import threading
 import time
 
 from fastapi import APIRouter, Request
@@ -8,7 +9,7 @@ from pydantic import BaseModel
 from app import demo, supabase
 from app.config import settings
 from app.database import transaction
-from app.dependencies import ACCESS, Account, find_account, who
+from app.dependencies import ACCESS, REFRESH, Account, find_account, who
 from app.people import NewPassword, PersonName, Username, add_user
 from app.problem import Problem
 
@@ -19,19 +20,31 @@ router = APIRouter(prefix="/api")
 
 TRIES, MINUTES = 10, 5
 _wrong: dict[str, list[float]] = {}
+_counting = threading.Lock()
 
 DEMOS, DEMO_MINUTES = 30, 10
 _demos: list[float] = []
 
 
-def check_tries(username: str) -> None:
-    since = time.monotonic() - MINUTES * 60
-    for name in list(_wrong):
-        _wrong[name] = [t for t in _wrong[name] if t > since]
-        if not _wrong[name]:
-            del _wrong[name]
-    if len(_wrong.get(username, [])) >= TRIES:
-        raise Problem(429, f"Too many wrong tries. Wait {MINUTES} minutes, then try again.")
+def count_try(username: str) -> float:
+    """Counts it as wrong before asking Supabase, so many tries sent together can't slip through."""
+    now = time.monotonic()
+    with _counting:
+        for name in list(_wrong):
+            _wrong[name] = [t for t in _wrong[name] if t > now - MINUTES * 60]
+            if not _wrong[name]:
+                del _wrong[name]
+        tries = _wrong.setdefault(username, [])
+        if len(tries) >= TRIES:
+            raise Problem(429, f"Too many wrong tries. Wait {MINUTES} minutes, then try again.")
+        tries.append(now)
+    return now
+
+
+def forget_try(username: str, when: float) -> None:
+    with _counting:
+        if when in _wrong.get(username, []):
+            _wrong[username].remove(when)
 
 
 # ---------- The requests ----------
@@ -73,17 +86,21 @@ def state(request: Request) -> State:
 @router.post("/login")
 def log_in(login: Login, request: Request) -> Account:
     username = login.username.strip().lower()
-    check_tries(username)
-    tokens = supabase.log_in(supabase.hidden_email(username), login.password)
-    claims = supabase.read_token(tokens["access_token"]) if tokens else None
-    account = find_account(claims) if claims else None
+    when = count_try(username)
+    try:
+        tokens = supabase.log_in(supabase.hidden_email(username), login.password)
+        claims = supabase.read_token(tokens["access_token"]) if tokens else None
+        account = find_account(claims) if claims else None
+    except Problem:  # No connection, so nobody guessed anything.
+        forget_try(username, when)
+        raise
     if not account:
         # The same message each time, so nobody can find out which usernames exist.
-        _wrong.setdefault(username, []).append(time.monotonic())
         if tokens:
             supabase.log_out(tokens["access_token"])
         raise Problem(400, "Wrong username or password.")
-    _wrong.pop(username, None)
+    with _counting:
+        _wrong.pop(username, None)
     request.state.tokens = tokens
     return account
 
@@ -91,11 +108,12 @@ def log_in(login: Login, request: Request) -> Account:
 @router.post("/demo")
 def start_demo(request: Request) -> Account:
     # For everyone together: behind the screens' server, visitors can't be told apart.
-    since = time.monotonic() - DEMO_MINUTES * 60
-    _demos[:] = [t for t in _demos if t > since]
-    if len(_demos) >= DEMOS:
-        raise Problem(429, "The demo is busy. Try again in a few minutes.")
-    _demos.append(time.monotonic())
+    now = time.monotonic()
+    with _counting:
+        _demos[:] = [t for t in _demos if t > now - DEMO_MINUTES * 60]
+        if len(_demos) >= DEMOS:
+            raise Problem(429, "The demo is busy. Try again in a few minutes.")
+        _demos.append(now)
     tokens = demo.start()
     claims = supabase.read_token(tokens["access_token"])
     account = find_account(claims) if claims else None
@@ -108,7 +126,12 @@ def start_demo(request: Request) -> Account:
 @router.post("/logout", status_code=204)
 def log_out(request: Request) -> None:
     request.state.tokens = None
-    if token := request.cookies.get(ACCESS):
+    token, renew = request.cookies.get(ACCESS), request.cookies.get(REFRESH)
+    if renew and not (token and supabase.read_token(token)):
+        # Supabase only ends a login with a token that still works.
+        tokens = supabase.refresh(renew)
+        token = tokens["access_token"] if tokens else None
+    if token:
         supabase.log_out(token)
 
 

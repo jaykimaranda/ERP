@@ -12,7 +12,7 @@ import { useErp } from "@/lib/store";
 import type { Activity } from "@/lib/types";
 import { useAccount } from "@/lib/use-account";
 
-const FILTERS = ["All", "New products", "Products", "Sales", "Buying", "Payments", "Exports"];
+const FILTERS = ["All", "New products", "Products", "Sales", "Buying", "Payments", "Exports", "Users"];
 
 const when = (entry: Activity) => `${formatFullDay(entry.date)}, ${entry.time}`;
 const what = (entry: Activity) => `${entry.action[0].toUpperCase()}${entry.action.slice(1)} ${entry.record}`;

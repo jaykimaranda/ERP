@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { InfoTip } from "@/components/erp/info-tip";
 import { Button } from "@/components/ui/button";
+import { useSaving } from "@/lib/store";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
 /** Fills the screen on a phone, opens beside the list on wider screens. */
@@ -58,11 +59,12 @@ export function DetailSection({ title, children }: { title: string; children: Re
 /** Asks once more before cancelling, because it can't be undone. */
 export function CancelButton({ onConfirm }: { onConfirm: () => void }) {
   const [asking, setAsking] = useState(false);
+  const saving = useSaving();
   if (!asking) return <Button variant="ghost" className="text-destructive" onClick={() => setAsking(true)}>Cancel order</Button>;
   return (
     <div className="grid grid-cols-2 gap-2">
       <Button variant="outline" onClick={() => setAsking(false)}>Keep order</Button>
-      <Button variant="destructive" onClick={onConfirm}>Yes, cancel it</Button>
+      <Button variant="destructive" disabled={saving} onClick={onConfirm}>Yes, cancel it</Button>
     </div>
   );
 }

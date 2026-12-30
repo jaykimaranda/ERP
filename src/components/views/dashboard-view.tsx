@@ -64,7 +64,7 @@ export function DashboardView() {
         description={formatLongDay(today)}
         action={
           <>
-            <AllDataDownload />
+            {!account?.demo && <AllDataDownload />}
             {/* The bottom bar on phones is full, so the log and Log out open from here. */}
             <div className="md:hidden"><AccountMenu /></div>
           </>

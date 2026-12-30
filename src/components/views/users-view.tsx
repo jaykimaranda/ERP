@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ROLES, checkSession, noticeLogout, roleOf, type Account, type Role } from "@/lib/accounts";
 import { api, ApiError, messageOf } from "@/lib/api";
+import { useErp } from "@/lib/store";
 import { useAccount } from "@/lib/use-account";
 import { checkName, checkPassword, checkUsername } from "@/lib/user-rules";
 
@@ -37,6 +38,7 @@ export function UsersView() {
 
 function Users({ me }: { me: Account }) {
   const toast = Toast.useToastManager();
+  const { data } = useErp();
   const [users, setUsers] = useState<User[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -54,8 +56,9 @@ function Users({ me }: { me: Account }) {
       setFailed(messageOf(error));
     }
   }
+  // Again after every change, because someone else may have changed a user.
   // eslint-disable-next-line react-hooks/set-state-in-effect -- the answer comes later, from the backend
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); }, [data]);
 
   const close = () => setDialog(null);
   const open = (next: typeof dialog, user: User) => { setChosen(user); setDialog(next); };
@@ -70,7 +73,7 @@ function Users({ me }: { me: Account }) {
 
   async function setActive(user: User, active: boolean) {
     try {
-      const next = await api<User>(`/api/users/${user.id}`, "PUT", { name: user.name, role: user.role, active });
+      const next = await api<User>(`/api/users/${user.id}`, "PUT", { active });
       saved(next, `${user.name} switched ${active ? "on" : "off"}`, user.demo
         ? (active ? "Try the demo is back on the login page." : "Try the demo is gone from the login page.")
         : (active ? "They can log in again." : "They can't use the ERP anymore."));
@@ -214,6 +217,8 @@ function AddForm({ onSaved }: { onSaved: (user: User) => void }) {
 }
 
 function EditForm({ user, isMe, onSaved }: { user: User; isMe: boolean; onSaved: (user: User) => void }) {
+  // As it was when this opened. Only what is edited here is sent.
+  const [before] = useState(user);
   const [name, setName] = useState(user.name);
   const [role, setRole] = useState<string>(user.role);
   const [tried, setTried] = useState(false);
@@ -222,7 +227,9 @@ function EditForm({ user, isMe, onSaved }: { user: User; isMe: boolean; onSaved:
   function submit() {
     setTried(true);
     if (checkName(name)) return;
-    void send(async () => onSaved(await api<User>(`/api/users/${user.id}`, "PUT", { name, role, active: user.active })));
+    void send(async () => onSaved(await api<User>(`/api/users/${user.id}`, "PUT", {
+      name: name.trim() === before.name ? undefined : name, role: role === before.role ? undefined : role,
+    })));
   }
 
   return (

@@ -8,12 +8,12 @@ export class ApiError extends Error {
 const OFFLINE = "Can't reach the backend. Check that it's running, then try again.";
 
 /** Asks the backend. The login travels in a cookie that this page can't read. */
-export async function api<T = void>(path: string, method: "GET" | "POST" | "PUT" = "GET", body?: unknown): Promise<T> {
+export async function api<T = void>(path: string, method: "GET" | "POST" | "PUT" | "DELETE" = "GET", body?: unknown, headers: Record<string, string> = {}): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, {
       method,
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      headers: body === undefined ? headers : { "Content-Type": "application/json", ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {

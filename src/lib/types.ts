@@ -1,4 +1,5 @@
 export type Product = {
+  id: number;
   sku: string;
   name: string;
   category: string;
@@ -89,7 +90,7 @@ export type Activity = {
   time: string;
   person: string;
   /** Which part of the app it happened in. */
-  area: "Products" | "Sales" | "Buying" | "Payments" | "Exports";
+  area: "Products" | "Sales" | "Buying" | "Payments" | "Exports" | "Users";
   action: string;
   record: string;
   detail: string;
@@ -99,8 +100,12 @@ export type Activity = {
 
 export type ErpData = {
   today: string;
-  /** Who is making changes now. Their name goes in the log. */
-  person: string;
+  /** Who asked for this. */
+  account: { name: string; role: "admin" | "staff" };
+  /** Whether the made-up records are still in the database. */
+  samples: boolean;
+  /** The number of the last products download. Everyone shares one count. */
+  lastExport: number;
   products: Product[];
   movements: Movement[];
   salesOrders: SalesOrder[];
@@ -108,6 +113,6 @@ export type ErpData = {
   invoices: Invoice[];
   /** Newest first. */
   alerts: StockAlert[];
-  /** Newest first. */
+  /** Newest first. Empty for staff, because only admins may see the log. */
   activity: Activity[];
 };

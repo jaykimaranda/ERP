@@ -1,16 +1,28 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 
+from app import live
 from app.dependencies import save_cookies
 from app.problem import Problem
-from app.routers import auth, users
+from app.routers import auth, invoices, orders, products, records, users
 
-app = FastAPI(title="Small ERP")
-app.include_router(auth.router)
-app.include_router(users.router)
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    live.start()
+    yield
+
+
+app = FastAPI(title="Small ERP", lifespan=lifespan)
+for part in (auth, users, records, products, orders, invoices):
+    app.include_router(part.router)
 
 
 @app.middleware("http")
@@ -23,7 +35,7 @@ async def cookies_and_origin(request: Request, call_next):
     response = await call_next(request)
     if hasattr(request.state, "tokens"):
         save_cookies(request, response, request.state.tokens)
-    response.headers["Cache-Control"] = "no-store"
+    response.headers.setdefault("Cache-Control", "no-store")
     return response
 
 
@@ -37,6 +49,18 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1
 @app.exception_handler(Problem)
 def show_problem(_: Request, problem: Problem) -> JSONResponse:
     return JSONResponse({"message": problem.message, "field": problem.field}, problem.status)
+
+
+# The checks in the database are the last safety net. Nothing was saved when one of them stops a change.
+@app.exception_handler(psycopg.errors.IntegrityError)
+@app.exception_handler(psycopg.errors.RaiseException)
+def show_blocked(_: Request, __: psycopg.Error) -> JSONResponse:
+    return JSONResponse({"message": "Someone changed this at the same moment, so nothing was saved. Try again.", "field": None}, 409)
+
+
+@app.exception_handler(psycopg.OperationalError)
+def show_lost(_: Request, __: psycopg.Error) -> JSONResponse:
+    return JSONResponse({"message": "Lost the connection to the database. Try again.", "field": None}, 503)
 
 
 MESSAGES = {

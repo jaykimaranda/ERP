@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Plus, X } from "lucide-react";
 import { Form, SelectField, MoneyField, SuggestField, TextField, toMoneyText, toNumber } from "@/components/erp/form";
 import { Button } from "@/components/ui/button";
-import { createPurchaseOrder, createSalesOrder, orderTotal, overPromised, promisedOf, stockOf } from "@/lib/erp";
+import { createPurchaseOrder, createSalesOrder } from "@/lib/changes";
+import { orderTotal, overPromised, promisedOf, stockOf } from "@/lib/erp";
 import { formatCount, formatMoney } from "@/lib/format";
 import { useErp } from "@/lib/store";
 
@@ -43,10 +44,11 @@ export function OrderForm({ kind, onDone }: { kind: "sales" | "purchase"; onDone
     edit(id, { sku, price: product ? toMoneyText(selling ? product.price : product.cost) : "" });
   }
 
-  function submit() {
-    const failed = change((d) => selling
-      ? createSalesOrder(d, { customer: party.trim(), shipBy: date, lines })
-      : createPurchaseOrder(d, { supplier: party.trim(), expected: date, lines }));
+  async function submit() {
+    setError(null);
+    const failed = await change(selling
+      ? createSalesOrder({ customer: party.trim(), shipBy: date, lines })
+      : createPurchaseOrder({ supplier: party.trim(), expected: date, lines }));
     if (failed) setError(failed);
     else onDone();
   }

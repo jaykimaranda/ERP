@@ -9,7 +9,8 @@ import { StatusBadge } from "@/components/erp/status-badge";
 import { matches, Toolbar } from "@/components/erp/toolbar";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { balanceOf, invoiceStatus, isDueSoon, recordPayment, summarize } from "@/lib/erp";
+import { recordPayment } from "@/lib/changes";
+import { balanceOf, invoiceStatus, isDueSoon, summarize } from "@/lib/erp";
 import { formatDay, formatMoney } from "@/lib/format";
 import { useErp } from "@/lib/store";
 import type { Invoice } from "@/lib/types";
@@ -127,8 +128,9 @@ function PaymentForm({ invoice, onDone }: { invoice: Invoice; onDone: () => void
   const [method, setMethod] = useState(METHODS[0]);
   const [error, setError] = useState<string | null>(null);
 
-  function submit() {
-    const failed = change((d) => recordPayment(d, invoice.number, toNumber(amount), method));
+  async function submit() {
+    setError(null);
+    const failed = await change(recordPayment(invoice, toNumber(amount), method));
     if (failed) setError(failed);
     else onDone();
   }

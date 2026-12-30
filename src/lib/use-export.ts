@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Toast } from "@base-ui/react/toast";
-import { recordExport } from "@/lib/erp";
+import type { Change } from "@/lib/changes";
 import { useErp } from "@/lib/store";
+import type { ErpData } from "@/lib/types";
 
 const TYPES = { csv: "text/csv;charset=utf-8", zip: "application/zip" };
 
@@ -15,19 +16,23 @@ function saveFile(name: string, contents: BlobPart, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-/** Every download leaves a line in the log and shows a message. */
+/** Every download leaves a line in the log first, and then shows a message. */
 export function useExport(type: keyof typeof TYPES) {
-  const { change } = useErp();
+  const { change, latest } = useErp();
   const toast = Toast.useToastManager();
   const [message, setMessage] = useState<string>();
 
   return {
     /** The last "Download started" would cover the panel on a small phone. */
     clearMessage: () => { if (message) toast.close(message); },
-    save: (name: string, contents: BlobPart, summary: string) => {
-      saveFile(name, contents, TYPES[type]);
-      change((d) => recordExport(d, name, summary));
-      setMessage(toast.add({ title: "Download started", description: name }));
+    /** Returns a message for the person if the file wasn't made. */
+    save: async (record: Change, name: (data: ErpData) => string, contents: BlobPart) => {
+      const failed = await change(record);
+      if (failed) return failed;
+      const file = name(latest());
+      saveFile(file, contents, TYPES[type]);
+      setMessage(toast.add({ title: "Download started", description: file }));
+      return null;
     },
   };
 }

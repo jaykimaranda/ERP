@@ -6,7 +6,8 @@ import { Bell } from "lucide-react";
 import { DetailSheet } from "@/components/erp/detail-sheet";
 import { StatusBadge } from "@/components/erp/status-badge";
 import { Button } from "@/components/ui/button";
-import { markAlertsRead, productName, stockOf } from "@/lib/erp";
+import { markAlertsRead } from "@/lib/changes";
+import { productName, stockOf } from "@/lib/erp";
 import { formatCount, formatDay } from "@/lib/format";
 import { useErp } from "@/lib/store";
 
@@ -18,7 +19,7 @@ export function Notifications() {
   const unread = data.alerts.filter((a) => !a.read).length;
 
   function openProduct(sku: string) {
-    change((d) => markAlertsRead(d, sku));
+    void change(markAlertsRead(sku));
     setOpen(false);
     router.push("/products");
     productDetail.show(sku);
@@ -47,7 +48,7 @@ export function Notifications() {
         title="Notifications"
         description="Products that need restocking"
         actions={unread > 0 && (
-          <Button variant="outline" onClick={() => change((d) => markAlertsRead(d))}>Mark all as read</Button>
+          <Button variant="outline" onClick={() => void change(markAlertsRead())}>Mark all as read</Button>
         )}
       >
         {data.alerts.length === 0 && <p className="text-muted-foreground">Nothing to restock right now.</p>}

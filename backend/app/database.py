@@ -1,8 +1,11 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import lru_cache
+from typing import Annotated, Any
+from uuid import UUID
 
 import psycopg
+from fastapi import Header
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import ConnectionPool, PoolTimeout
 
@@ -33,3 +36,16 @@ def transaction() -> Iterator[psycopg.Connection[DictRow]]:
             yield db
     except PoolTimeout:
         raise Problem(503, "Can't connect to the database. Check your internet and DATABASE_PASSWORD in backend/.env.") from None
+
+
+# Made by the screen for each change. The same change sent again has the same key.
+ChangeKey = Annotated[UUID | None, Header(alias="x-change-key")]
+
+
+def already_saved(db: psycopg.Connection[Any], key: UUID | None) -> bool:
+    """True when this change was saved before, but the answer got lost on the way."""
+    if key is None:
+        return False
+    db.execute("delete from public.saved_changes where created_at < now() - interval '1 day'")
+    # Waits when the same change is being saved right now.
+    return not db.execute("insert into public.saved_changes (key) values (%s) on conflict do nothing returning key", (key,)).fetchone()

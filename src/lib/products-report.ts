@@ -91,3 +91,6 @@ const COLUMNS: Columns<ReportRow> = [
 ];
 
 export const toReport = (rows: ReportRow[]) => toCsv(COLUMNS, rows);
+
+/** Such as ERP-001-2026-12-30.csv. The number never restarts, and the date is the day of the export. */
+export const numberedName = (number: number, day: string) => `ERP-${String(number).padStart(3, "0")}-${day}.csv`;

@@ -25,7 +25,8 @@ export function Confirm({ open, onClose, question }: { open: boolean; onClose: (
           {question?.yes && (
             <Button
               className={question.destructive ? "bg-destructive text-white hover:bg-destructive/90" : ""}
-              onClick={() => { onClose(); question.onYes?.(); }}
+              // A second click while it closes does nothing.
+              onClick={() => { if (open) { onClose(); question.onYes?.(); } }}
             >
               {question.yes}
             </Button>

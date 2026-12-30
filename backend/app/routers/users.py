@@ -6,9 +6,10 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from app import supabase
+from app.activity import write_log
 from app.database import transaction
-from app.dependencies import Admin, admin_only
-from app.people import DEMO_EMAIL, NewPassword, PersonName, Role, Username, add_user, write_log
+from app.dependencies import Admin, admin_only, by
+from app.people import DEMO_EMAIL, NewPassword, PersonName, Role, Username, add_user
 from app.problem import Problem
 
 # On the whole router, so a request added later can't forget the check.
@@ -32,9 +33,11 @@ class NewUser(BaseModel):
 
 
 class UserChange(BaseModel):
-    name: PersonName
-    role: Role
-    active: bool
+    """Only what was edited, so an old page can't switch someone back on."""
+
+    name: PersonName | None = None
+    role: Role | None = None
+    active: bool | None = None
 
 
 class PasswordChange(BaseModel):
@@ -69,29 +72,30 @@ def change_user(user_id: UUID, change: UserChange, admin: Admin) -> User:
         old = db.execute(f"select {COLUMNS} from public.users where id = %s", (user_id,)).fetchone()
         if not old:
             raise Problem(404, "This user can't be found.")
-        if old["id"] == admin.id and (change.role != old["role"] or not change.active):
+        name, role, active = (old[key] if (value := getattr(change, key)) is None else value for key in ("name", "role", "active"))
+        if old["id"] == admin.id and (role != old["role"] or not active):
             raise Problem(400, "You can't change your own role or switch yourself off. Ask another admin.")
 
-        if old["demo"] and change.role != "staff":
+        if old["demo"] and role != "staff":
             raise Problem(400, "The demo account always stays staff.")
 
         parts = []
-        if change.name != old["name"]:
-            parts.append(f"Name: {old['name']} → {change.name}")
-        if change.role != old["role"]:
-            parts.append(f"Role: {old['role']} → {change.role}")
-        if change.active != old["active"]:
-            parts.append("Switched on" if change.active else "Switched off")
+        if name != old["name"]:
+            parts.append(f"Name: {old['name']} → {name}")
+        if role != old["role"]:
+            parts.append(f"Role: {old['role']} → {role}")
+        if active != old["active"]:
+            parts.append("Switched on" if active else "Switched off")
         if not parts:
             return User(**old)
 
         new = db.execute(
             f"update public.users set name = %s, role = %s, active = %s where id = %s returning {COLUMNS}",
-            (change.name, change.role, change.active, user_id),
+            (name, role, active, user_id),
         ).fetchone()
         if not db.execute("select 1 from public.users where role = 'admin' and active limit 1").fetchone():
             raise Problem(400, "There must be at least one admin.")
-        write_log(db, admin.id, admin.name, "updated", change.name, ", ".join(parts))
+        write_log(db, by(admin), "Users", "updated", name, ", ".join(parts))
     return User(**new)
 
 
@@ -104,5 +108,5 @@ def reset_password(user_id: UUID, change: PasswordChange, admin: Admin) -> None:
         if user["demo"]:
             raise Problem(400, "The demo account has no password to change.")
         # Only that it changed. The password itself is never written down.
-        write_log(db, admin.id, admin.name, "reset the password of", user["name"])
+        write_log(db, by(admin), "Users", "reset the password of", user["name"])
         supabase.set_password(str(user_id), change.password)

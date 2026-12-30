@@ -12,9 +12,10 @@ import { PageHeader } from "@/components/erp/page-header";
 import { StatusBadge } from "@/components/erp/status-badge";
 import { matches, Toolbar } from "@/components/erp/toolbar";
 import { Button } from "@/components/ui/button";
-import { cancelPurchaseOrder, orderTotal, receivePurchaseOrder } from "@/lib/erp";
+import { movePurchaseOrder } from "@/lib/changes";
+import { orderTotal } from "@/lib/erp";
 import { daysUntil, formatDay, formatMoney } from "@/lib/format";
-import { useErp } from "@/lib/store";
+import { useErp, useSaving } from "@/lib/store";
 import { useDetail } from "@/lib/use-detail";
 import type { PurchaseOrder } from "@/lib/types";
 
@@ -22,6 +23,8 @@ const FILTERS = ["All", "Ordered", "Received", "Cancelled"];
 
 export function PurchaseOrdersView() {
   const { data, change, invoiceDetail } = useErp();
+  const saving = useSaving();
+  const [failed, setFailed] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState(FILTERS[0]);
   const [adding, setAdding] = useState(false);
@@ -33,6 +36,11 @@ export function PurchaseOrdersView() {
   const selected = data.purchaseOrders.find((o) => o.number === detail.id);
   const bill = data.invoices.find((i) => i.order === selected?.number);
   const late = (o: PurchaseOrder) => o.status === "Ordered" && daysUntil(o.expected, data.today) < 0;
+
+  async function move(order: PurchaseOrder, to: PurchaseOrder["status"]) {
+    setFailed(null);
+    setFailed(await change(movePurchaseOrder(order, to)));
+  }
 
   return (
     <>
@@ -46,7 +54,7 @@ export function PurchaseOrdersView() {
         items={orders}
         resetKey={`${search}|${filter}`}
         getKey={(o) => o.number}
-        onOpen={(o) => detail.show(o.number)}
+        onOpen={(o) => { setFailed(null); detail.show(o.number); }}
         empty="No orders match."
         phone={(o) => ({
           title: o.supplier,
@@ -71,9 +79,10 @@ export function PurchaseOrdersView() {
         description={selected && <><StatusBadge status={selected.status} /> {selected.number}</>}
         actions={selected?.status === "Ordered" && (
           <>
+            {failed && <p role="alert" className="text-sm text-destructive">{failed}</p>}
             <p className="text-[13px] text-muted-foreground">Receiving adds these products to stock and creates the bill to pay.</p>
-            <Button onClick={() => change((d) => receivePurchaseOrder(d, selected.number))}>Mark as received</Button>
-            <CancelButton key={selected.number} onConfirm={() => change((d) => cancelPurchaseOrder(d, selected.number))} />
+            <Button disabled={saving} onClick={() => move(selected, "Received")}>{saving ? "Saving..." : "Mark as received"}</Button>
+            <CancelButton key={selected.number} onConfirm={() => move(selected, "Cancelled")} />
           </>
         )}
       >
