@@ -27,6 +27,12 @@ Every page shows the records in Supabase. When something changes, also in Supaba
 
 The database starts with made-up records. Take them out with `supabase/sample-data/clear.sql` before real use. Set your own time zone in the `settings` table, so that "today" is your day.
 
+## On Vercel
+
+`vercel.json` runs the screens and the backend together in one Vercel project, in Tokyo next to the database. Every push to `main` goes live.
+The settings from `backend/.env` go into the project's Environment Variables in Vercel, never into GitHub.
+The first admin can only be made on your own computer.
+
 ## Where things are
 
 - `src/components/views`: one file per page

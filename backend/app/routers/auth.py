@@ -7,7 +7,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
 from app import demo, supabase
-from app.config import settings
+from app.config import ON_VERCEL, settings
 from app.database import transaction
 from app.dependencies import ACCESS, REFRESH, Account, find_account, who
 from app.people import NewPassword, PersonName, Username, add_user
@@ -139,7 +139,7 @@ def log_out(request: Request) -> None:
 def set_up(person: FirstAdmin, request: Request) -> None:
     # This server only listens on this computer. Anyone else can only come in
     # through the screens' server, which always adds this header.
-    if "x-forwarded-host" in request.headers:
+    if ON_VERCEL or "x-forwarded-host" in request.headers:
         raise Problem(403, "Open this page on the computer where the ERP runs.")
     with transaction() as db:
         # Two people at once take turns here, so only one can be first.

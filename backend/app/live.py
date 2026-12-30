@@ -14,6 +14,11 @@ import psycopg
 from app.config import settings
 from app.problem import Problem
 
+# Vercel ends every request after 300 seconds on the free plan, so a line ends itself before that.
+LINE_SECONDS = 270
+# Vercel pauses the backend while nobody uses it. A line that died in the meantime must be noticed quickly.
+NOTICE_LOSS = {"keepalives_idle": 10, "keepalives_interval": 5, "keepalives_count": 2, "tcp_user_timeout": 10_000}
+
 _screens: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = set()
 
 
@@ -29,7 +34,9 @@ def _listen() -> None:
     while True:
         try:
             s = settings()
-            with psycopg.connect(s.database_url, password=s.database_password.get_secret_value(), autocommit=True, connect_timeout=10) as db:
+            with psycopg.connect(
+                s.database_url, password=s.database_password.get_secret_value(), autocommit=True, connect_timeout=10, **NOTICE_LOSS
+            ) as db:
                 db.execute("listen erp_changes")
                 # Something may have changed while nobody was listening.
                 _tell_everyone()
@@ -52,7 +59,7 @@ async def signals() -> AsyncIterator[str]:
     try:
         yield "retry: 3000\n\n"
         # Ends now and then, so the login is checked again when the screen comes back.
-        until = time.monotonic() + 600
+        until = time.monotonic() + LINE_SECONDS
         while time.monotonic() < until:
             try:
                 await asyncio.wait_for(changed.wait(), 15)

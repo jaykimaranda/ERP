@@ -9,6 +9,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 
 from app import live
+from app.config import ON_VERCEL
 from app.dependencies import save_cookies
 from app.problem import Problem
 from app.routers import auth, invoices, orders, products, records, users
@@ -43,7 +44,8 @@ async def cookies_and_origin(request: Request, call_next):
 app.add_middleware(
     CORSMiddleware, allow_origin_regex=r"http://(localhost|127\.0\.0\.1):\d+", allow_methods=["POST"], allow_headers=["content-type"]
 )
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+# Vercel only passes on requests for the project's own addresses, so any host is fine there.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["*"] if ON_VERCEL else ["localhost", "127.0.0.1"])
 
 
 @app.exception_handler(Problem)

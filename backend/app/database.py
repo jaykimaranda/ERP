@@ -9,7 +9,7 @@ from fastapi import Header
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import ConnectionPool, PoolTimeout
 
-from app.config import settings
+from app.config import ON_VERCEL, SETTINGS_PLACE, settings
 from app.problem import Problem
 
 
@@ -20,7 +20,8 @@ def _pool(url: str, password: str) -> ConnectionPool:
         # Separate from the address, so that symbols in the password can't break it.
         kwargs={"password": password, "row_factory": dict_row, "connect_timeout": 10},
         min_size=1,
-        max_size=5,
+        # Vercel can run several copies of the backend, and Supabase's session pooler has few places.
+        max_size=3 if ON_VERCEL else 5,
         timeout=12,
         check=ConnectionPool.check_connection,
         open=True,
@@ -35,7 +36,7 @@ def transaction() -> Iterator[psycopg.Connection[DictRow]]:
         with _pool(s.database_url, s.database_password.get_secret_value()).connection() as db:
             yield db
     except PoolTimeout:
-        raise Problem(503, "Can't connect to the database. Check your internet and DATABASE_PASSWORD in backend/.env.") from None
+        raise Problem(503, f"Can't connect to the database. Check your internet and DATABASE_PASSWORD in {SETTINGS_PLACE}.") from None
 
 
 # Made by the screen for each change. The same change sent again has the same key.
