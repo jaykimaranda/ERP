@@ -1,0 +1,21 @@
+import type { ReactNode } from "react";
+import { Notifications } from "@/components/erp/notifications";
+import { Badge } from "@/components/ui/badge";
+
+export function PageHeader({ title, description, action }: { title: string; description: string; action?: ReactNode }) {
+  return (
+    <header className="flex items-center justify-between gap-3">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+          <Badge variant="outline" className="bg-card font-normal text-muted-foreground max-[359px]:hidden">Sample data</Badge>
+        </div>
+        <p className="text-[13px] text-muted-foreground">{description}</p>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <Notifications />
+        {action}
+      </div>
+    </header>
+  );
+}
