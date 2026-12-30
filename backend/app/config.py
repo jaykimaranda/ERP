@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -7,6 +8,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.problem import Problem
 
 ENV_FILE = Path(__file__).parents[1] / ".env"
+
+# Vercel sets this by itself. There the settings come from the project's Environment Variables.
+ON_VERCEL = bool(os.environ.get("VERCEL"))
+SETTINGS_PLACE = "Vercel's Environment Variables" if ON_VERCEL else "backend/.env"
 
 
 class Settings(BaseSettings):
@@ -36,5 +41,5 @@ def settings() -> Settings:
         if not str(getattr(value := getattr(found, name), "get_secret_value", lambda: value)()).strip()
     ]
     if missing:
-        raise Problem(503, f"Not set up yet. Fill in {' and '.join(missing)} in backend/.env, then try again.")
+        raise Problem(503, f"Not set up yet. Fill in {' and '.join(missing)} in {SETTINGS_PLACE}, then try again.")
     return found

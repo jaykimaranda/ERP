@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 import jwt
 
-from app.config import settings
+from app.config import SETTINGS_PLACE, settings
 from app.problem import Problem
 
 http = httpx.Client(timeout=15)
@@ -30,7 +30,7 @@ def _call(method: str, path: str, body: dict[str, Any] | None = None) -> httpx.R
     if response.status_code == 429:
         raise Problem(429, "Too many tries. Wait a few minutes, then try again.")
     if response.status_code in (401, 403) or response.status_code >= 500:
-        raise Problem(503, "Supabase didn't accept the request. Check SUPABASE_SECRET_KEY in backend/.env.")
+        raise Problem(503, f"Supabase didn't accept the request. Check SUPABASE_SECRET_KEY in {SETTINGS_PLACE}.")
     return response
 
 

@@ -271,3 +271,10 @@ def test_a_login_left_by_a_lost_connection_does_not_block_the_name(admin, monkey
     monkeypatch.undo()
     add(admin, "half.made")
     logged_in("half.made")
+
+
+def test_first_admin_cannot_be_made_on_vercel(monkeypatch):
+    # There, everyone comes from the internet, so nobody is "on this computer".
+    monkeypatch.setattr("app.routers.auth.ON_VERCEL", True)
+    person = {"name": "Stranger", "username": "stranger", "password": PASSWORD}
+    assert browser().post("/api/setup", json=person).status_code == 403
