@@ -6,17 +6,30 @@ import { DateFilter } from "@/components/erp/date-filter";
 import { PageHeader } from "@/components/erp/page-header";
 import { matches, Toolbar } from "@/components/erp/toolbar";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { formatDays, formatFullDay, inDays, type Days } from "@/lib/format";
 import { useErp } from "@/lib/store";
 import type { Activity } from "@/lib/types";
+import { useAccount } from "@/lib/use-account";
 
 const FILTERS = ["All", "New products", "Products", "Sales", "Buying", "Payments", "Exports"];
 
 const when = (entry: Activity) => `${formatFullDay(entry.date)}, ${entry.time}`;
 const what = (entry: Activity) => `${entry.action[0].toUpperCase()}${entry.action.slice(1)} ${entry.record}`;
 
-/** Meant for admins. Anyone can open it until there is a login. */
+/** For admins only. */
 export function LogActivityView() {
+  const account = useAccount();
+  if (account?.role === "Admin") return <Log />;
+  return (
+    <>
+      <PageHeader title="Log Activity" description="For admins: who did what, and when" />
+      <Card className="p-6 text-center text-sm text-muted-foreground">Only admins can see the log.</Card>
+    </>
+  );
+}
+
+function Log() {
   const { data, arrived, shown } = useErp();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState(FILTERS[0]);

@@ -5,8 +5,6 @@ import type {
   Activity, ErpData, Invoice, Line, Movement, Product, ProductChange, PurchaseOrder, SalesOrder, SalesStatus,
 } from "@/lib/types";
 
-/** Until there is a login, changes made in the app are logged as "You". */
-export const CURRENT_PERSON = "You";
 const CUSTOMER_TERMS_DAYS = 14;
 const SUPPLIER_TERMS_DAYS = 30;
 
@@ -147,7 +145,7 @@ const clock = () => new Date().toLocaleTimeString("en-US", { hour: "numeric", mi
 
 function log(data: ErpData, entry: Pick<Activity, "area" | "action" | "record" | "detail" | "products">): ErpData {
   const id = `a${data.activity.length + 1}`;
-  return { ...data, activity: [{ id, date: data.today, time: clock(), person: CURRENT_PERSON, ...entry }, ...data.activity] };
+  return { ...data, activity: [{ id, date: data.today, time: clock(), person: data.person, ...entry }, ...data.activity] };
 }
 
 /** Describes what happened to one product, for the products download. */
@@ -208,7 +206,7 @@ function nextNumber(prefix: string, used: string[]) {
 
 function addMovements(data: ErpData, type: Movement["type"], note: string, changes: { sku: string; change: number }[]): ErpData {
   const added = changes.map(({ sku, change }, i) => ({
-    id: `m${data.movements.length + i}`, sku, type, change, note, person: CURRENT_PERSON, date: data.today,
+    id: `m${data.movements.length + i}`, sku, type, change, note, person: data.person, date: data.today,
   }));
   return { ...data, movements: [...data.movements, ...added] };
 }

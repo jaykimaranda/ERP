@@ -2,17 +2,17 @@
 
 import { useState } from "react";
 import { SectionCard } from "@/components/erp/section-card";
-import { CURRENT_PERSON } from "@/lib/erp";
 import { formatDay } from "@/lib/format";
 import { useErp } from "@/lib/store";
 import type { Activity } from "@/lib/types";
+import { initials, useAccount } from "@/lib/use-account";
 
 const SHOWN = 8;
-const initials = (name: string) => name.split(" ").map((part) => part[0]).join("").slice(0, 2);
 
 /** Newest first. Changes made in the app appear here straight away. */
 export function ActivityLog({ entries, today }: { entries: Activity[]; today: string }) {
   const { arrived, shown } = useErp();
+  const account = useAccount();
   const [inView, setInView] = useState<string | null>(null);
 
   /** On a phone this list is far down the page, so a new entry waits until you scroll to it. */
@@ -27,7 +27,7 @@ export function ActivityLog({ entries, today }: { entries: Activity[]; today: st
     <SectionCard title="Log Activity" href="/log-activity">
       <ul className="divide-y">
         {entries.slice(0, SHOWN).map((entry) => (
-          <li key={entry.id} ref={entry.id === arrived.logEntry ? watch : undefined} onAnimationEnd={() => shown("logEntry")} className={`${entry.id === arrived.logEntry && entry.id === inView ? "animate-arrive " : ""}flex items-start gap-3 px-4 py-2.5 ${entry.person === CURRENT_PERSON ? "bg-accent/60" : ""}`}>
+          <li key={entry.id} ref={entry.id === arrived.logEntry ? watch : undefined} onAnimationEnd={() => shown("logEntry")} className={`${entry.id === arrived.logEntry && entry.id === inView ? "animate-arrive " : ""}flex items-start gap-3 px-4 py-2.5 ${entry.person === account?.name ? "bg-accent/60" : ""}`}>
             <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-[11px] font-medium">
               {initials(entry.person)}
             </span>

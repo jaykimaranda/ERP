@@ -27,6 +27,7 @@ const move = (
 const records: Omit<ErpData, "activity"> = addSampleOrders({
   // Fixed so that the sample always tells the same story.
   today: "2026-12-30",
+  person: "",
   products: [
     { sku: "BAG-03", name: "Canvas tote bag", category: "Bags", unit: "each", cost: 8, price: 18, reorderAt: 20, active: true },
     { sku: "MUG-05", name: "Ceramic mug", category: "Kitchen", unit: "each", cost: 5, price: 12.75, reorderAt: 24, active: true },

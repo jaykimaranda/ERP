@@ -3,6 +3,7 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import { updateAlerts } from "@/lib/erp";
 import type { ErpData } from "@/lib/types";
+import { currentAccount } from "@/lib/accounts";
 import { useDetail } from "@/lib/use-detail";
 
 type Change = (data: ErpData) => ErpData;
@@ -39,7 +40,7 @@ export function ErpProvider({ initial, children }: { initial: ErpData; children:
   function change(fn: Change) {
     const before = latest.current;
     try {
-      const next = updateAlerts(before, fn(before));
+      const next = updateAlerts(before, fn({ ...before, person: currentAccount()?.name ?? "" }));
       const newest = next.activity[0]?.id;
       const isNewAlert = next.alerts.some((a) => !a.read && !before.alerts.some((old) => old.sku === a.sku && old.level === a.level));
       latest.current = next;

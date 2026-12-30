@@ -4,9 +4,12 @@ import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { FileText, History, LayoutDashboard, Package, ShoppingCart, Truck, type LucideIcon } from "lucide-react";
+import { AccountBar } from "@/components/erp/account-menu";
+import { LoginView } from "@/components/views/login-view";
+import { useAccount } from "@/lib/use-account";
 import { cn } from "@/lib/utils";
 import {
-  Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInset,
+  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInset,
   SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider,
 } from "@/components/ui/sidebar";
 
@@ -32,6 +35,11 @@ function SidebarLink({ href, label, icon: Icon, isActive }: { href: string; labe
 /** Phones get a bottom bar within thumb reach. Wider screens get a sidebar. */
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const account = useAccount();
+
+  // Blank for a moment while the browser is checked, so the wrong screen never flashes by.
+  if (account === undefined) return null;
+  if (account === null) return <LoginView />;
 
   return (
     <SidebarProvider style={{ "--sidebar-width": "14.5rem" } as CSSProperties}>
@@ -48,15 +56,16 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </SidebarMenu>
               </SidebarGroupContent>
             </SidebarGroup>
-            <SidebarGroup>
+            {account.role === "Admin" && <SidebarGroup>
               <SidebarGroupLabel>Admin</SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu>
                   <SidebarLink href="/log-activity" label="Log Activity" icon={History} isActive={pathname === "/log-activity"} />
                 </SidebarMenu>
               </SidebarGroupContent>
-            </SidebarGroup>
+            </SidebarGroup>}
           </SidebarContent>
+          <SidebarFooter className="border-t px-4 py-3"><AccountBar /></SidebarFooter>
         </Sidebar>
       </div>
 

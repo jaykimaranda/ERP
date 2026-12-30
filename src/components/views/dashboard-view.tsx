@@ -1,19 +1,18 @@
 "use client";
 
-import Link from "next/link";
-import { History } from "lucide-react";
 import { ActivityLog } from "@/components/dashboard/activity-log";
 import { SalesChart } from "@/components/dashboard/sales-chart";
 import { StatCard } from "@/components/dashboard/stat-card";
+import { AccountMenu } from "@/components/erp/account-menu";
 import { AllDataDownload } from "@/components/erp/all-data-download";
 import { PageHeader } from "@/components/erp/page-header";
 import { RecordList, type RecordRow } from "@/components/erp/record-list";
 import { SectionCard } from "@/components/erp/section-card";
-import { Button } from "@/components/ui/button";
 import { balanceOf, isDueSoon, orderTotal, shipsSoon, summarize } from "@/lib/erp";
 import { daysUntil, formatCount, formatDay, formatLongDay, formatLongMonth, formatMoney, plural } from "@/lib/format";
 import { useErp } from "@/lib/store";
 import type { Invoice } from "@/lib/types";
+import { useAccount } from "@/lib/use-account";
 
 function unpaidRows(items: Invoice[], today: string): RecordRow[] {
   return items.map((item) => {
@@ -31,6 +30,7 @@ function unpaidRows(items: Invoice[], today: string): RecordRow[] {
 
 export function DashboardView() {
   const { data } = useErp();
+  const account = useAccount();
   const { today } = data;
   const s = summarize(data);
   const lastMonthName = formatLongMonth(s.lastMonth.month);
@@ -65,10 +65,8 @@ export function DashboardView() {
         action={
           <>
             <AllDataDownload />
-            {/* The bottom bar on phones is full, so the log opens from here. */}
-            <Button variant="outline" className="bg-card md:hidden max-[359px]:w-11 max-[359px]:px-0" nativeButton={false} render={<Link href="/log-activity" aria-label="Log Activity" />}>
-              <History /> <span className="max-[359px]:hidden">Log</span>
-            </Button>
+            {/* The bottom bar on phones is full, so the log and Log out open from here. */}
+            <div className="md:hidden"><AccountMenu /></div>
           </>
         }
       />
@@ -136,7 +134,7 @@ export function DashboardView() {
         </SectionCard>
       </div>
 
-      <ActivityLog entries={data.activity} today={today} />
+      {account?.role === "Admin" && <ActivityLog entries={data.activity} today={today} />}
     </>
   );
 }

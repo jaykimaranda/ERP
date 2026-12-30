@@ -99,6 +99,8 @@ export type Activity = {
 
 export type ErpData = {
   today: string;
+  /** Who is making changes now. Their name goes in the log. */
+  person: string;
   products: Product[];
   movements: Movement[];
   salesOrders: SalesOrder[];

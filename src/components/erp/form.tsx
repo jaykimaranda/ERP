@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useId, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { Eye, EyeOff, X } from "lucide-react";
 import { Confirm } from "@/components/erp/confirm";
 import { InfoTip } from "@/components/erp/info-tip";
 import { Dropdown, SuggestInput, type Option } from "@/components/erp/dropdown";
@@ -106,6 +106,29 @@ export function TextField({ label, className, onValue, error, tip, ...props }: S
         id={id} autoComplete="off" onChange={(e) => onValue(e.target.value)}
         aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} {...props}
       />
+    </Field>
+  );
+}
+
+/** Hidden while typing, with a button to show it. */
+export function PasswordField({ label, className, onValue, error, ...props }: Shared & { error?: string } & Omit<ComponentProps<"input">, "onChange" | "type">) {
+  const id = useId();
+  const [visible, setVisible] = useState(false);
+  return (
+    <Field id={id} label={label} className={className} error={error}>
+      <div className="relative">
+        <Input
+          id={id} type={visible ? "text" : "password"} autoCapitalize="none" spellCheck={false} className="pr-11 md:pr-9"
+          onChange={(e) => onValue(e.target.value)} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} {...props}
+        />
+        <Button
+          type="button" variant="ghost" size="icon-sm" aria-label={visible ? "Hide password" : "Show password"}
+          className="absolute inset-y-0 right-0 my-auto text-muted-foreground"
+          onMouseDown={(e) => e.preventDefault()} onClick={() => setVisible(!visible)}
+        >
+          {visible ? <EyeOff /> : <Eye />}
+        </Button>
+      </div>
     </Field>
   );
 }
