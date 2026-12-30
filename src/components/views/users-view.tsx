@@ -12,7 +12,7 @@ import { StatusBadge } from "@/components/erp/status-badge";
 import { matches, Toolbar } from "@/components/erp/toolbar";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { ROLES, checkSession, noticeLogout, type Account, type Role } from "@/lib/accounts";
+import { ROLES, checkSession, noticeLogout, roleOf, type Account, type Role } from "@/lib/accounts";
 import { api, ApiError, messageOf } from "@/lib/api";
 import { useAccount } from "@/lib/use-account";
 import { checkName, checkPassword, checkUsername } from "@/lib/user-rules";
@@ -71,7 +71,9 @@ function Users({ me }: { me: Account }) {
   async function setActive(user: User, active: boolean) {
     try {
       const next = await api<User>(`/api/users/${user.id}`, "PUT", { name: user.name, role: user.role, active });
-      saved(next, `${user.name} switched ${active ? "on" : "off"}`, active ? "They can log in again." : "They can't use the ERP anymore.");
+      saved(next, `${user.name} switched ${active ? "on" : "off"}`, user.demo
+        ? (active ? "Try the demo is back on the login page." : "Try the demo is gone from the login page.")
+        : (active ? "They can log in again." : "They can't use the ERP anymore."));
     } catch (error) {
       noticeLogout(error);
       toast.add({ title: "That didn't work", description: messageOf(error) });
@@ -79,7 +81,7 @@ function Users({ me }: { me: Account }) {
   }
 
   const shown = (users ?? [])
-    .filter((u) => matches(search, u.name, u.username, ROLES[u.role]))
+    .filter((u) => matches(search, u.name, u.username, roleOf(u)))
     .filter((u) => filter === "All" || statusOf(u) === filter)
     .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
   const named = (user: User) => (user.id === me.id ? `${user.name} (you)` : user.name);
@@ -107,11 +109,11 @@ function Users({ me }: { me: Account }) {
           highlight={{ key: changedId, as: "changed", onShown: () => setChangedId(null) }}
           empty="No users match."
           onOpen={(u) => open("edit", u)}
-          phone={(u) => ({ title: named(u), detail: u.username, value: ROLES[u.role], status: <StatusBadge status={statusOf(u)} /> })}
+          phone={(u) => ({ title: named(u), detail: u.username, value: roleOf(u), status: <StatusBadge status={statusOf(u)} /> })}
           columns={[
             { header: "Name", cell: named },
             { header: "Username", cell: (u) => u.username },
-            { header: "Role", cell: (u) => ROLES[u.role] },
+            { header: "Role", cell: roleOf },
             { header: "Status", cell: (u) => <StatusBadge status={statusOf(u)} /> },
           ]}
           menu={(u) => (
@@ -119,7 +121,7 @@ function Users({ me }: { me: Account }) {
               label={`Actions for ${u.name}`}
               actions={[
                 { label: "Edit", icon: Pencil, onSelect: () => open("edit", u) },
-                { label: "Set new password", icon: KeyRound, onSelect: () => open("password", u) },
+                ...(u.demo ? [] : [{ label: "Set new password", icon: KeyRound, onSelect: () => open("password", u) }]),
                 ...(u.id === me.id ? [] : [u.active
                   ? { label: "Switch off", icon: UserX, onSelect: () => open("off", u) }
                   : { label: "Switch on", icon: UserCheck, onSelect: () => setActive(u, true) }]),
@@ -134,7 +136,7 @@ function Users({ me }: { me: Account }) {
       </FormDialog>
       {chosen && (
         <>
-          <FormDialog guard open={dialog === "edit"} onOpenChange={close} title="Edit user" description={`Logs in as ${chosen.username}`}>
+          <FormDialog guard open={dialog === "edit"} onOpenChange={close} title="Edit user" description={chosen.demo ? "Visitors use this account through Try the demo." : `Logs in as ${chosen.username}`}>
             <EditForm key={chosen.id} user={chosen} isMe={chosen.id === me.id} onSaved={(user) => saved(user, `${user.name} updated`)} />
           </FormDialog>
           <FormDialog
@@ -146,8 +148,10 @@ function Users({ me }: { me: Account }) {
           <Confirm
             open={dialog === "off"} onClose={close}
             question={{
-              title: `Switch off ${chosen.name}?`, text: "They are logged out and can't come back until you switch them on again. Their history stays.",
-              no: "Keep them on", yes: "Switch off", onYes: () => void setActive(chosen, false),
+              title: `Switch off ${chosen.name}?`, text: chosen.demo
+                ? "Visitors are logged out, and Try the demo disappears from the login page until you switch it on again."
+                : "They are logged out and can't come back until you switch them on again. Their history stays.",
+              no: "Keep on", yes: "Switch off", onYes: () => void setActive(chosen, false),
             }}
           />
         </>
@@ -224,8 +228,8 @@ function EditForm({ user, isMe, onSaved }: { user: User; isMe: boolean; onSaved:
   return (
     <Form ownMessages onSubmit={submit} error={general("name")} submitLabel={busy ? "Saving..." : "Save"} disabled={busy}>
       <TextField label="Name" value={name} onValue={(value) => { clear(); setName(value); }} maxLength={80} error={(tried && checkName(name)) || under("name")} />
-      {isMe
-        ? <p className="text-[13px] text-muted-foreground">Another admin can change your role.</p>
+      {isMe || user.demo
+        ? <p className="text-[13px] text-muted-foreground">{isMe ? "Another admin can change your role." : "The demo account always stays staff, and it can only look."}</p>
         : <SelectField label="Role" value={role} onValue={(value) => { clear(); setRole(value); }} options={ROLE_OPTIONS} />}
     </Form>
   );

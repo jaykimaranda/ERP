@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from app import supabase
 from app.config import settings
 from app.database import transaction
-from app.people import Role
+from app.people import DEMO_EMAIL, Role
 from app.problem import Problem
 
 ACCESS, REFRESH = "erp_access", "erp_refresh"
@@ -19,6 +19,7 @@ class Account(BaseModel):
     username: str
     name: str
     role: Role
+    demo: bool = False
 
 
 # ---------- Cookies ----------
@@ -44,10 +45,11 @@ def find_account(claims: dict[str, Any]) -> Account | None:
     # The session is gone after logging out or a password reset, even if the token hasn't run out.
     with transaction() as db:
         row = db.execute(
-            """select u.id::text, u.username, u.name, u.role from public.users u
+            """select u.id::text, u.username, u.name, u.role, a.email = %s as demo from public.users u
                join auth.sessions s on s.user_id = u.id
+               join auth.users a on a.id = u.id
                where u.id = %s and s.id = %s and u.active""",
-            (claims["sub"], claims["session_id"]),
+            (DEMO_EMAIL, claims["sub"], claims["session_id"]),
         ).fetchone()
     return Account(**row) if row else None
 
@@ -70,6 +72,9 @@ def logged_in(request: Request) -> Account:
     account = who(request)
     if not account:
         raise Problem(401, "Log in again.")
+    # Here, and not in each request, so a request added later can't forget it.
+    if account.demo and request.method not in ("GET", "HEAD"):
+        raise Problem(403, "The demo is view only, so this wasn't saved.")
     return account
 
 

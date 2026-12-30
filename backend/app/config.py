@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     supabase_secret_key: SecretStr = SecretStr("")
     database_url: str = ""
     database_password: SecretStr = SecretStr("")
+    # Lets anyone who can open the login page look around as the demo account.
+    demo_login: bool = False
     # People are logged out after this long without using the app.
     logout_after_minutes: int = Field(default=60, ge=5)
 

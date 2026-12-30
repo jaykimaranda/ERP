@@ -48,6 +48,11 @@ def admin() -> TestClient:
     assert "access-control-allow-origin" not in guest.options(
         "/api/setup", headers={"origin": "https://evil.example", "access-control-request-method": "POST"}
     ).headers
+    # The first admin comes before any demo.
+    settings().demo_login = True
+    assert guest.get("/api/state").json()["demo"] is False
+    assert guest.post("/api/demo").status_code == 403
+    settings().demo_login = False
     assert guest.post("/api/setup", json=person | {"password": "too short"}).json()["field"] == "password"
 
     # Two people at the same moment: only one becomes the first admin.
@@ -213,3 +218,70 @@ def test_the_log_has_names_and_no_passwords(admin):
     text = str(rows)
     assert {"added", "updated", "reset the password of"} <= {r["action"] for r in rows}
     assert PASSWORD not in text and "brand new" not in text and "Role: admin → staff" in text
+
+
+# ---------- The demo ----------
+
+
+@pytest.fixture
+def demo_on(monkeypatch):
+    monkeypatch.setattr(settings(), "demo_login", True)
+    auth._demos.clear()
+
+
+def test_the_demo_is_off_unless_turned_on(admin, monkeypatch):
+    monkeypatch.setattr(settings(), "demo_login", False)
+    assert browser().get("/api/state").json()["demo"] is False
+    assert browser().post("/api/demo").status_code == 403
+    assert one("select count(*) from public.users where username = 'demo'") == 0
+
+
+def test_the_demo_is_one_staff_account_that_can_only_look(admin, demo_on):
+    assert browser().get("/api/state").json()["demo"] is True
+    # Two first visitors at the same moment share one account.
+    visitors, codes = [browser(), browser()], []
+    threads = [threading.Thread(target=lambda v=v: codes.append(v.post("/api/demo").status_code)) for v in visitors]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert codes == [200, 200]
+    assert one("select count(*) from public.users where username = 'demo'") == 1
+    for visitor in visitors:
+        account = visitor.get("/api/state").json()["account"]
+        assert (account["role"], account["demo"]) == ("staff", True)
+        assert visitor.get("/api/users").status_code == 403
+    refused = visitors[0].put(f"/api/users/{account['id']}/password", json={"password": PASSWORD})
+    assert (refused.status_code, "view only" in refused.json()["message"]) == (403, True)
+    assert visitors[0].post("/api/logout").status_code == 204
+    assert visitors[1].get("/api/state").json()["account"]  # The other visitor stays.
+
+
+def test_nobody_can_take_over_the_demo(admin, demo_on):
+    demo = next(u for u in admin.get("/api/users").json() if u["demo"])
+    url = f"/api/users/{demo['id']}"
+    assert admin.put(url, json={"name": "Demo", "role": "admin", "active": True}).status_code == 400
+    assert admin.put(f"{url}/password", json={"password": PASSWORD}).status_code == 400
+    taken = admin.post("/api/users", json={"name": "X", "username": "Demo", "password": PASSWORD, "role": "staff"})
+    assert (taken.status_code, taken.json()["field"]) == (409, "username")
+    assert browser().post("/api/login", json={"username": "demo", "password": "**********"}).status_code == 400
+
+
+def test_switching_the_demo_off_and_on(admin, demo_on):
+    demo = next(u for u in admin.get("/api/users").json() if u["demo"])
+    url, visitor = f"/api/users/{demo['id']}", browser()
+    visitor.post("/api/demo")
+    assert admin.put(url, json={"name": demo["name"], "role": "staff", "active": False}).status_code == 200
+    assert visitor.get("/api/state").json() | {"logout_after_minutes": 0} == {
+        "account": None, "logout_after_minutes": 0, "setup_url": None, "demo": False}
+    assert browser().post("/api/demo").status_code == 403
+    admin.put(url, json={"name": demo["name"], "role": "staff", "active": True})
+    assert browser().post("/api/demo").status_code == 200
+
+
+def test_the_demo_still_opens_after_a_new_secret_key(admin, demo_on, monkeypatch):
+    monkeypatch.setattr("app.demo._password", lambda: "as if made from another key")
+    assert browser().post("/api/demo").status_code == 200
+
+
+def test_the_demo_has_a_limit(admin, demo_on, monkeypatch):
+    monkeypatch.setattr(auth, "DEMOS", 2)
+    assert [browser().post("/api/demo").status_code for _ in range(3)] == [200, 200, 429]

@@ -45,8 +45,8 @@ def _check(response: httpx.Response) -> dict[str, Any]:
     raise Problem(502, "Supabase couldn't save the login. Try again.")
 
 
-def log_in(username: str, password: str) -> dict[str, Any] | None:
-    response = _call("POST", "/token?grant_type=password", {"email": hidden_email(username), "password": password})
+def log_in(email: str, password: str) -> dict[str, Any] | None:
+    response = _call("POST", "/token?grant_type=password", {"email": email, "password": password})
     return response.json() if response.is_success else None
 
 
@@ -65,8 +65,8 @@ def log_out(access_token: str) -> None:
         pass  # The cookies are removed anyway.
 
 
-def create_login(username: str, password: str) -> str:
-    body = {"email": hidden_email(username), "password": password, "email_confirm": True}
+def create_login(email: str, password: str) -> str:
+    body = {"email": email, "password": password, "email_confirm": True}
     return _check(_call("POST", "/admin/users", body))["id"]
 
 

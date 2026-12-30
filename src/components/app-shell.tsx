@@ -44,7 +44,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   // Blank for a moment while the browser is checked, so the wrong screen never flashes by.
   if (session.status === "checking") return null;
   if (session.status === "setup") return <SetupView url={session.url} />;
-  if (session.status === "out") return <LoginView note={session.note} />;
+  if (session.status === "out") return <LoginView note={session.note} demo={session.demo} />;
   if (session.status === "offline") {
     return (
       <EntryScreen title="Can't open the ERP yet" text={session.message}>

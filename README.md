@@ -21,6 +21,8 @@ Every time:
 The first time, the app asks you to set up the first admin. That only works on this computer, and only while there are no users.
 Admins add everyone else on the Users page. Supabase keeps the passwords, and people are logged out after 60 minutes without use (`LOGOUT_AFTER_MINUTES`).
 
+With `DEMO_LOGIN=true` in `backend/.env`, the login page offers "Try the demo": one shared staff account that can only look. Keep it off once real records are in the app.
+
 Only the login and users are real so far. Products, orders, invoices and the log on the screens are still samples.
 
 ## Where things are

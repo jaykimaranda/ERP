@@ -3,18 +3,18 @@ import { api, ApiError, messageOf } from "@/lib/api";
 // Who is logged in. The backend checks every request again, so nothing here
 // protects anything. It only decides which screen to show.
 export type Role = "admin" | "staff";
-export type Account = { id: string; username: string; name: string; role: Role };
+export type Account = { id: string; username: string; name: string; role: Role; /** Can look, but not save. */ demo: boolean };
 export const ROLES: Record<Role, string> = { admin: "Admin", staff: "Staff" };
 
 export type Session =
   | { status: "checking" }
   | { status: "in"; account: Account }
-  | { status: "out"; note?: string }
+  | { status: "out"; note?: string; /** Whether the login page offers the demo. */ demo?: boolean }
   /** There are no users yet. The first admin is made at `url`. */
   | { status: "setup"; url: string }
   | { status: "offline"; message: string };
 
-type State = { account: Account | null; logout_after_minutes: number; setup_url: string | null };
+type State = { account: Account | null; logout_after_minutes: number; setup_url: string | null; demo: boolean };
 
 export const CHECKING: Session = { status: "checking" };
 let session: Session = CHECKING;
@@ -41,7 +41,9 @@ export async function checkSession() {
     if (state.account) {
       if (before.status !== "in" || JSON.stringify(before.account) !== JSON.stringify(state.account)) show({ status: "in", account: state.account });
     } else if (state.setup_url) show({ status: "setup", url: state.setup_url });
-    else if (before.status !== "out") show({ status: "out", note: before.status === "in" ? "You were logged out. Log in again." : undefined });
+    else if (before.status !== "out" || before.demo !== state.demo) {
+      show({ status: "out", demo: state.demo, note: before.status === "in" ? "You were logged out. Log in again." : before.status === "out" ? before.note : undefined });
+    }
   } catch (error) {
     // A short break in the connection shouldn't throw away what someone is typing.
     if (session === before && before.status !== "in") show({ status: "offline", message: messageOf(error) });
@@ -51,16 +53,30 @@ export async function checkSession() {
 export async function logIn(username: string, password: string) {
   // Otherwise its late answer could remove the new login.
   if (isLeaving()) await finishLogout();
-  const account = await api<Account>("/api/login", "POST", { username, password });
+  enter(await api<Account>("/api/login", "POST", { username, password }));
+}
+
+/** The backend opens the demo itself, so there is no password for it here or anywhere else. */
+export async function startDemo() {
+  if (isLeaving()) await finishLogout();
+  enter(await api<Account>("/api/demo", "POST"));
+}
+
+function enter(account: Account) {
   markUse(true);
   show({ status: "in", account });
 }
+
+/** What to call someone's role on the screen. */
+export const roleOf = ({ role, demo }: Pick<Account, "role" | "demo">) => (demo ? "Demo" : ROLES[role]);
 
 export async function logOut(note?: string) {
   // The screen closes first, also when the backend can't be reached.
   try { localStorage.setItem(LEAVING, "1"); } catch { /* Then only a slow or lost request is not repeated. */ }
   show({ status: "out", note });
   await finishLogout().catch(() => {});
+  // Finds out whether to offer the demo.
+  void checkSession();
 }
 
 // Stays until the backend has answered. A refresh in the meantime, or a lost
@@ -82,7 +98,10 @@ function finishLogout() {
 /** For pages that ask the backend for something: shows the login again when it has run out. */
 export function noticeLogout(error: unknown) {
   if (!(error instanceof ApiError)) return;
-  if (error.status === 401) show({ status: "out", note: "You were logged out. Log in again." });
+  if (error.status === 401) {
+    show({ status: "out", note: "You were logged out. Log in again." });
+    void checkSession();
+  }
   // The role may have just changed.
   if (error.status === 403) void checkSession();
 }

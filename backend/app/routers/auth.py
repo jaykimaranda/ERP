@@ -5,7 +5,7 @@ import time
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
-from app import supabase
+from app import demo, supabase
 from app.config import settings
 from app.database import transaction
 from app.dependencies import ACCESS, Account, find_account, who
@@ -19,6 +19,9 @@ router = APIRouter(prefix="/api")
 
 TRIES, MINUTES = 10, 5
 _wrong: dict[str, list[float]] = {}
+
+DEMOS, DEMO_MINUTES = 30, 10
+_demos: list[float] = []
 
 
 def check_tries(username: str) -> None:
@@ -50,6 +53,8 @@ class State(BaseModel):
     logout_after_minutes: int
     # Where to make the first admin. Only while there are no users.
     setup_url: str | None = None
+    # Whether the login page offers the demo.
+    demo: bool = False
 
 
 @router.get("/state")
@@ -60,14 +65,16 @@ def state(request: Request) -> State:
         return State(account=account, logout_after_minutes=minutes)
     with transaction() as db:
         empty = db.execute("select not exists (select from public.users) as empty").fetchone()["empty"]
-    return State(account=None, logout_after_minutes=minutes, setup_url=f"{request.base_url}api/setup" if empty else None)
+        if empty:
+            return State(account=None, logout_after_minutes=minutes, setup_url=f"{request.base_url}api/setup")
+        return State(account=None, logout_after_minutes=minutes, demo=demo.is_offered(db))
 
 
 @router.post("/login")
 def log_in(login: Login, request: Request) -> Account:
     username = login.username.strip().lower()
     check_tries(username)
-    tokens = supabase.log_in(username, login.password)
+    tokens = supabase.log_in(supabase.hidden_email(username), login.password)
     claims = supabase.read_token(tokens["access_token"]) if tokens else None
     account = find_account(claims) if claims else None
     if not account:
@@ -77,6 +84,23 @@ def log_in(login: Login, request: Request) -> Account:
             supabase.log_out(tokens["access_token"])
         raise Problem(400, "Wrong username or password.")
     _wrong.pop(username, None)
+    request.state.tokens = tokens
+    return account
+
+
+@router.post("/demo")
+def start_demo(request: Request) -> Account:
+    # For everyone together: behind the screens' server, visitors can't be told apart.
+    since = time.monotonic() - DEMO_MINUTES * 60
+    _demos[:] = [t for t in _demos if t > since]
+    if len(_demos) >= DEMOS:
+        raise Problem(429, "The demo is busy. Try again in a few minutes.")
+    _demos.append(time.monotonic())
+    tokens = demo.start()
+    claims = supabase.read_token(tokens["access_token"])
+    account = find_account(claims) if claims else None
+    if not account:
+        raise Problem(503, "The demo couldn't start. Try again.")
     request.state.tokens = tokens
     return account
 

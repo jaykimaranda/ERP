@@ -10,6 +10,10 @@ from app.problem import Problem
 
 Role = Literal["admin", "staff"]
 
+DEMO_USERNAME = "demo"
+# Unlike any email made from a username, so the demo can't be entered with a typed password.
+DEMO_EMAIL = "demo@demo.erp.invalid"
+
 
 def _password(value: str) -> str:
     if len(value) < 10:
@@ -34,12 +38,15 @@ def write_log(db: psycopg.Connection[Any], user_id: str, person: str, action: st
 
 
 def add_user(
-    db: psycopg.Connection[Any], *, name: str, username: str, password: str, role: Role, by: tuple[str, str] | None
+    db: psycopg.Connection[Any], *, name: str, username: str, password: str, role: Role, by: tuple[str, str] | None,
+    demo: bool = False,
 ) -> str:
-    """`by` is the id and name of the admin. The first admin adds themselves."""
+    """`by` is the id and name of the admin. The first admin and the demo add themselves."""
+    if username == DEMO_USERNAME and not demo:
+        raise Problem(409, "This username is kept for the demo.", "username")
     if db.execute("select 1 from public.users where username = %s", (username,)).fetchone():
         raise Problem(409, "Someone already has this username.", "username")
-    user_id = supabase.create_login(username, password)
+    user_id = supabase.create_login(DEMO_EMAIL if demo else supabase.hidden_email(username), password)
     try:
         # Part of the caller's transaction. Saved here, so a failure can still take the login back.
         db.execute(

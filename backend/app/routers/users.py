@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from app import supabase
 from app.database import transaction
 from app.dependencies import Admin, admin_only
-from app.people import NewPassword, PersonName, Role, Username, add_user, write_log
+from app.people import DEMO_EMAIL, NewPassword, PersonName, Role, Username, add_user, write_log
 from app.problem import Problem
 
 # On the whole router, so a request added later can't forget the check.
@@ -21,6 +21,7 @@ class User(BaseModel):
     name: str
     role: Role
     active: bool
+    demo: bool = False
 
 
 class NewUser(BaseModel):
@@ -40,7 +41,8 @@ class PasswordChange(BaseModel):
     password: NewPassword
 
 
-COLUMNS = "id::text, username, name, role, active"
+COLUMNS = f"""id::text, username, name, role, active,
+    exists (select from auth.users a where a.id = users.id and a.email = '{DEMO_EMAIL}') as demo"""
 
 
 @router.get("")
@@ -70,6 +72,9 @@ def change_user(user_id: UUID, change: UserChange, admin: Admin) -> User:
         if old["id"] == admin.id and (change.role != old["role"] or not change.active):
             raise Problem(400, "You can't change your own role or switch yourself off. Ask another admin.")
 
+        if old["demo"] and change.role != "staff":
+            raise Problem(400, "The demo account always stays staff.")
+
         parts = []
         if change.name != old["name"]:
             parts.append(f"Name: {old['name']} → {change.name}")
@@ -93,9 +98,11 @@ def change_user(user_id: UUID, change: UserChange, admin: Admin) -> User:
 @router.put("/{user_id}/password", status_code=204)
 def reset_password(user_id: UUID, change: PasswordChange, admin: Admin) -> None:
     with transaction() as db:
-        user = db.execute("select name from public.users where id = %s", (user_id,)).fetchone()
+        user = db.execute(f"select {COLUMNS} from public.users where id = %s", (user_id,)).fetchone()
         if not user:
             raise Problem(404, "This user can't be found.")
+        if user["demo"]:
+            raise Problem(400, "The demo account has no password to change.")
         # Only that it changed. The password itself is never written down.
         write_log(db, admin.id, admin.name, "reset the password of", user["name"])
         supabase.set_password(str(user_id), change.password)
