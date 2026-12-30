@@ -6,10 +6,11 @@ The tables are in Supabase (Postgres 17). `migrations/` has the exact SQL that w
 
 ## Sample data
 
-The database now holds 112 made-up rows. `sample-data/load.sql` added them, and `sample-data/clear.sql` takes them out before real use. Neither is a migration, so they never run by themselves.
+The database holds three sets of made-up rows. `sample-data/load.sql` added the first 112. `sample-data/load-more.sql` added 100 more records, plus 45 log entries that describe them, with no repeats. `sample-data/load-orders.sql` added more orders, invoices and payments, so that sales orders (30), purchase orders (20), invoices and bills (28) and payments (22) make 100. `sample-data/clear.sql` takes all of them out before real use. None of them is a migration, so they never run by themselves.
 
 - Sample rows have an empty `created_by` (`user_id` in the log), because there were no users yet. Use a **left join** to get a person's name, and show "Sample data" when there is none.
 - New rows still need a person. The `need_person` trigger checks that, and `clear.sql` swaps it back for the original `not null` rule.
+- Each set continues the order numbers but starts again in October, so SO-0008 is older than SO-0007. Run the scripts in that order. Each stops if other orders or invoices were added in between.
 - `clear.sql` removes only the sample rows, and stops without changing anything if someone has used them. Set `everything` to `true` in it to remove all ERP records for a fresh start. Users and settings stay either way.
 
 ## How it fits together

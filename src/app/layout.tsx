@@ -8,8 +8,9 @@ import "./globals.css";
 const inter = Inter({ variable: "--font-sans", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: "Dashboard | Small ERP", template: "%s | Small ERP" },
+  title: { default: "Dashboard | Track ERP", template: "%s | Track ERP" },
   description: "Sales, stock, orders and payments at a glance",
+  appleWebApp: { title: "Track ERP" }, // The name under the icon on a phone's home screen.
 };
 
 export const viewport: Viewport = { viewportFit: "cover", themeColor: "#edf1f8" };

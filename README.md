@@ -1,4 +1,4 @@
-# Small ERP
+# Track ERP
 
 A small app for a business that buys and sells products.
 The screens use Next.js, React, TypeScript and shadcn/ui. The backend uses FastAPI (Python) and Supabase.

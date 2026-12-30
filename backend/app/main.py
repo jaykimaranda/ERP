@@ -20,7 +20,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-app = FastAPI(title="Small ERP", lifespan=lifespan)
+app = FastAPI(title="Track ERP", lifespan=lifespan)
 for part in (auth, users, records, products, orders, invoices):
     app.include_router(part.router)
 

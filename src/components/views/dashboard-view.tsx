@@ -60,6 +60,7 @@ export function DashboardView() {
   return (
     <>
       <PageHeader
+        home
         title="Dashboard"
         description={formatLongDay(today)}
         action={

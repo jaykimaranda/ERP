@@ -1,4 +1,4 @@
--- Takes the sample data out again and puts the original rules back.
+-- Takes the sample data (load.sql, load-more.sql and load-orders.sql) out again and puts the original rules back.
 -- Users and settings always stay.
 --
 -- everything = false: removes only the sample rows. If someone used them, such
@@ -39,7 +39,8 @@ begin
     delete from public.customers where everything or created_by is null;
     delete from public.suppliers where everything or created_by is null;
     delete from public.activity_log where user_id is null or (everything and area <> 'Users');
-  exception when foreign_key_violation then
+  -- Either a link that is still used, or keep_lines() guarding a finished order.
+  exception when foreign_key_violation or raise_exception then
     raise exception 'Someone has used the sample data, so nothing was changed. (%)', sqlerrm;
   end;
 

@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { FileText, History, Users, LayoutDashboard, Package, ShoppingCart, Truck, type LucideIcon } from "lucide-react";
 import { AccountBar } from "@/components/erp/account-menu";
 import { EntryScreen } from "@/components/erp/entry-screen";
+import { Logo } from "@/components/erp/logo";
 import { LoginView } from "@/components/views/login-view";
 import { SetupView } from "@/components/views/setup-view";
 import { Button } from "@/components/ui/button";
@@ -60,7 +61,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="hidden md:block">
         <Sidebar collapsible="none" className="sticky top-0 h-svh border-r">
           <SidebarHeader className="h-16 justify-center border-b px-4">
-            <span className="text-base font-semibold">Small ERP</span>
+            <Logo />
           </SidebarHeader>
           <SidebarContent>
             <SidebarGroup>

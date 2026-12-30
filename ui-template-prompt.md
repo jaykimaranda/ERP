@@ -315,7 +315,7 @@ Then tell me in plain words what works, what is only sample data, and anything y
 
 This only shows how to fill in the blanks. Don't build it.
 
-- **App name:** Small ERP
+- **App name:** Track ERP
 - **What it is:** Tracks products, orders and payments for a small business.
 - **Who uses it:** The owner and a few staff, mostly on their phones.
 - **Pages:** Dashboard, Products, Sales, Buying, Invoices
