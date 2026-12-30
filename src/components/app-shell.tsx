@@ -3,10 +3,14 @@
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FileText, History, LayoutDashboard, Package, ShoppingCart, Truck, type LucideIcon } from "lucide-react";
+import { FileText, History, Users, LayoutDashboard, Package, ShoppingCart, Truck, type LucideIcon } from "lucide-react";
 import { AccountBar } from "@/components/erp/account-menu";
+import { EntryScreen } from "@/components/erp/entry-screen";
 import { LoginView } from "@/components/views/login-view";
-import { useAccount } from "@/lib/use-account";
+import { SetupView } from "@/components/views/setup-view";
+import { Button } from "@/components/ui/button";
+import { checkSession } from "@/lib/accounts";
+import { useSession } from "@/lib/use-account";
 import { cn } from "@/lib/utils";
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInset,
@@ -35,11 +39,20 @@ function SidebarLink({ href, label, icon: Icon, isActive }: { href: string; labe
 /** Phones get a bottom bar within thumb reach. Wider screens get a sidebar. */
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const account = useAccount();
+  const session = useSession();
 
   // Blank for a moment while the browser is checked, so the wrong screen never flashes by.
-  if (account === undefined) return null;
-  if (account === null) return <LoginView />;
+  if (session.status === "checking") return null;
+  if (session.status === "setup") return <SetupView url={session.url} />;
+  if (session.status === "out") return <LoginView note={session.note} />;
+  if (session.status === "offline") {
+    return (
+      <EntryScreen title="Can't open the ERP yet" text={session.message}>
+        <Button className="w-full" onClick={() => void checkSession()}>Try again</Button>
+      </EntryScreen>
+    );
+  }
+  const { account } = session;
 
   return (
     <SidebarProvider style={{ "--sidebar-width": "14.5rem" } as CSSProperties}>
@@ -56,10 +69,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </SidebarMenu>
               </SidebarGroupContent>
             </SidebarGroup>
-            {account.role === "Admin" && <SidebarGroup>
+            {account.role === "admin" && <SidebarGroup>
               <SidebarGroupLabel>Admin</SidebarGroupLabel>
               <SidebarGroupContent>
-                <SidebarMenu>
+                <SidebarMenu className="gap-1">
+                  <SidebarLink href="/users" label="Users" icon={Users} isActive={pathname === "/users"} />
                   <SidebarLink href="/log-activity" label="Log Activity" icon={History} isActive={pathname === "/log-activity"} />
                 </SidebarMenu>
               </SidebarGroupContent>

@@ -1,24 +1,37 @@
 # Small ERP
 
 A small app for a business that buys and sells products.
-Built with Next.js, React, TypeScript and shadcn/ui.
+The screens use Next.js, React, TypeScript and shadcn/ui. The backend uses FastAPI (Python) and Supabase.
 
 ## Open it
 
-1. In this folder, run `npm install` (first time only).
-2. Run `npm run dev`.
-3. Open http://localhost:3000 in your browser.
+First time only (Windows):
+
+1. Run `npm install`.
+2. Run `py -m venv backend/.venv`, then `backend\.venv\Scripts\python -m pip install -r backend/requirements.txt`.
+3. Copy `backend/.env.example` to `backend/.env` and fill it in. Git ignores that file. Never put its values anywhere else.
+
+Every time:
+
+1. Run `npm run backend` in one terminal and `npm run dev` in another.
+2. Open http://localhost:3000 in your browser.
 
 ## Log in
 
-The login is only a sample and protects nothing. The two sample accounts are shown on the login page.
+The first time, the app asks you to set up the first admin. That only works on this computer, and only while there are no users.
+Admins add everyone else on the Users page. Supabase keeps the passwords, and people are logged out after 60 minutes without use (`LOGOUT_AFTER_MINUTES`).
+
+Only the login and users are real so far. Products, orders, invoices and the log on the screens are still samples.
 
 ## Where things are
 
 - `src/components/views`: one file per page
 - `src/lib/erp.ts`: the rules, such as "shipping takes stock out and creates the invoice"
-- `src/lib/sample-data.ts` and `sample-log.ts`: the made-up numbers and log. No database is connected yet.
-- `src/lib/accounts.ts`: the sample login. Replace this file when a real login is added.
+- `src/lib/sample-data.ts` and `sample-log.ts`: the made-up numbers and log. These are not in the database yet.
+- `src/lib/accounts.ts`: who is logged in, as the screens see it
+- `backend/app`: the backend. `dependencies.py` checks who is asking and what they may do, and `routers` has one file per part.
+- `backend/tests`: run on an empty Supabase on your computer (`supabase start`), never on the real one
+- `supabase`: the database
 - `src/app/globals.css`: colors
 
-Changes you make in the app are kept until you refresh the page.
+Changes to the samples are kept until you refresh the page. Users are saved.

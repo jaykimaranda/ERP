@@ -1,8 +1,12 @@
 import { useSyncExternalStore } from "react";
-import { currentAccount, onAccountChange, type Account } from "@/lib/accounts";
+import { CHECKING, currentSession, onSessionChange, type Account, type Session } from "@/lib/accounts";
 
-/** The logged in person. Null means nobody, undefined means the browser has not been checked yet. */
-export const useAccount = (): Account | null | undefined =>
-  useSyncExternalStore<Account | null | undefined>(onAccountChange, currentAccount, () => undefined);
+export const useSession = (): Session => useSyncExternalStore(onSessionChange, currentSession, () => CHECKING);
 
-export const initials = (name: string) => name.split(" ").map((part) => part[0]).join("").slice(0, 2);
+/** The logged in person, or null. */
+export function useAccount(): Account | null {
+  const session = useSession();
+  return session.status === "in" ? session.account : null;
+}
+
+export const initials = (name: string) => name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();

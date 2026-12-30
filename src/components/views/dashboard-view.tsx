@@ -134,7 +134,7 @@ export function DashboardView() {
         </SectionCard>
       </div>
 
-      {account?.role === "Admin" && <ActivityLog entries={data.activity} today={today} />}
+      {account?.role === "admin" && <ActivityLog entries={data.activity} today={today} />}
     </>
   );
 }

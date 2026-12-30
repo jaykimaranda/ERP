@@ -20,7 +20,7 @@ const what = (entry: Activity) => `${entry.action[0].toUpperCase()}${entry.actio
 /** For admins only. */
 export function LogActivityView() {
   const account = useAccount();
-  if (account?.role === "Admin") return <Log />;
+  if (account?.role === "admin") return <Log />;
   return (
     <>
       <PageHeader title="Log Activity" description="For admins: who did what, and when" />

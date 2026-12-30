@@ -15,11 +15,11 @@ const styles = {
 };
 
 const tones: Record<string, keyof typeof styles> = {
-  "In stock": "good", Shipped: "good", Received: "good", Paid: "good",
+  "In stock": "good", Shipped: "good", Received: "good", Paid: "good", Active: "good",
   "Low stock": "soon",
   "Out of stock": "bad", Late: "bad",
   New: "step", Packing: "step", "Ready to ship": "step", Ordered: "step", Unpaid: "step", "Part paid": "step",
-  Cancelled: "off", Archived: "off",
+  Cancelled: "off", Archived: "off", "Switched off": "off",
 };
 
 export function StatusBadge({ status }: { status: string }) {
